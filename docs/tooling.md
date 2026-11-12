@@ -73,6 +73,10 @@ VS Code, where CMake Tools loads that environment automatically.
 - `.clang-tidy` — bug-finding, modernization, performance and readability checks, minus
   the noisy ones; also enforces the naming convention. `tests/.clang-tidy` relaxes a few
   checks that Catch2's macros trigger.
+- `.clangd` — removes sanitizer flags from what clangd sees. On Windows, clang rejects
+  ASan combined with the MSVC debug runtime, which would show a false error in every file.
+  To run clang-tidy from the terminal, point it at the release build:
+  `clang-tidy -p build/release <files>`.
 - `.editorconfig` — UTF-8, LF, 4 spaces, final newline, for any editor.
 - `.gitattributes` — stores text files with LF so Windows and Linux checkouts match.
 

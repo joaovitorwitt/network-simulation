@@ -1,0 +1,9 @@
+# clangd reads compile_commands.json from build/debug (see .vscode/settings.json).
+# That build enables AddressSanitizer, but clang rejects ASan combined with the
+# MSVC debug runtime (/MDd), which would show a bogus error in every file.
+# Sanitizers don't matter for code analysis, so drop those flags here.
+CompileFlags:
+  Remove:
+    - /fsanitize=*
+    - -fsanitize=*
+    - -fno-sanitize-recover=*

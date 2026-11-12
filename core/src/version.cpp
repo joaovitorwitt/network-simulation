@@ -1,5 +1,7 @@
 #include <netsim/version.hpp>
 
+#include <string_view>
+
 #include "version_config.hpp"
 
 namespace netsim {
