@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+## Project
+
+`network-simulation` is a computer network simulator that will become a puzzle game on
+Steam (in the spirit of Turing Complete and Zachtronics games). Players build and debug
+networks (switches, routers, ARP, IP, TCP, DNS). **Protocol realism is the main
+differentiator: behavior must match what Wireshark would show.**
+
+## Working with the user
+
+- Talk to the user in **Portuguese**. Everything in the repository is in **English**:
+  code, identifiers, comments, commit messages, README, docs, this file.
+- The user is a CS student (4th semester), comfortable with Python and C, a **beginner in
+  modern C++ and graphics programming**. Explain what is being done and why; don't just
+  hand over code.
+- Show a plan and wait for approval before larger changes. Point out decisions that look
+  bad and explain why.
+- Small commits with clear messages (Conventional Commits style: `feat(core): ...`).
+  **Ask before pushing.**
+
+## Architecture (decided — see docs/decisions/)
+
+1. **core** (`core/`, target `netsim_core`, alias `netsim::core`, namespace `netsim`):
+   pure C++20 simulation library. No window, graphics or engine. **Deterministic**: same
+   input + same seed => same result, on every platform. Testable from the terminal.
+2. **Presentation** (future, NOT now): own 2D engine on SDL3, own renderer, Dear ImGui for
+   internal tools, Steamworks SDK. Must also build for WebAssembly (Emscripten).
+
+The core **never** depends on the presentation layer.
+
+Determinism rules for the core (docs/decisions/0003):
+- Use the project's own PRNG (to be written); never `std::*_distribution` or `rand()`.
+- Never let results depend on `std::unordered_*` iteration order or pointer values.
+- Simulated time is a discrete integer clock, never wall-clock time.
+- Avoid floating point in simulation state.
+
+## Conventions
+
+- C++20, no compiler extensions, no hand-written assembly.
+- Naming: `snake_case` for functions/variables/namespaces, `CamelCase` for types,
+  private members end in `_`, macros `NETSIM_UPPER_CASE` (enforced by `.clang-tidy`).
+- Format with `.clang-format` (4 spaces, 100 columns).
+- Public headers: `core/include/netsim/*.hpp`, included as `<netsim/...>`.
+- Dependencies only via CMake `FetchContent` with a **pinned** tag/version.
+- Strong warnings on our targets (`netsim_set_project_options()` in
+  `cmake/CompilerWarnings.cmake`); warnings are errors only in the `ci` preset.
+
+## Build and test
+
+Windows: use a Developer PowerShell for VS (MSVC on PATH). Toolchain on the dev machine:
+VS Build Tools 2026 (MSVC), CMake 4.x, Ninja, LLVM (clangd/clang-format/clang-tidy).
+
+```sh
+cmake --preset debug && cmake --build --preset debug && ctest --preset debug
+./build/debug/bin/netsim
+```
+
+Presets: `debug` (ASan, + UBSan on GCC/Clang), `release` (RelWithDebInfo), `ci` (debug +
+warnings as errors). Binaries land in `build/<preset>/bin/`. CI (GitHub Actions) runs the
+`ci` preset on Linux GCC, Linux Clang and Windows MSVC.
+
+## Documentation
+
+`docs/` holds general project documentation (overview, tooling) and architecture decision
+records in `docs/decisions/`. Add a new ADR when making an architectural decision.
