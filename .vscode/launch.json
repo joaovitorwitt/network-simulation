@@ -1,0 +1,26 @@
+{
+  // Build the "debug" preset first (CMake Tools: F7, or `cmake --build --preset debug`).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug CLI (Windows/MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/bin/netsim.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Debug tests (Windows/MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/bin/netsim_tests.exe",
+      // --break: stop in the debugger at the first failing assertion.
+      // Add a test name or tag (e.g. "[version]") to run only some tests.
+      "args": ["--break"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
