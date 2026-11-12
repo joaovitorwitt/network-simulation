@@ -1,0 +1,8 @@
+---
+# Same rules as the root, minus checks that fire on Catch2's TEST_CASE macros
+# (they create static objects that can throw during initialization).
+InheritParentConfig: true
+Checks: >
+  -cert-err58-cpp,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -misc-use-anonymous-namespace
