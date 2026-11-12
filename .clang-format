@@ -1,0 +1,41 @@
+---
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+IndentWidth: 4
+ColumnLimit: 100
+UseTab: Never
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+QualifierAlignment: Left
+
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBraces: Attach
+InsertBraces: true
+
+NamespaceIndentation: None
+FixNamespaceComments: true
+IndentCaseLabels: true
+
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  # 1. Project headers
+  - Regex: '^<netsim/'
+    Priority: 1
+  # 2. Third-party headers (anything with a slash or extension)
+  - Regex: '^<.*\.(h|hpp)>'
+    Priority: 2
+  - Regex: '^<.*/'
+    Priority: 2
+  # 3. Standard library
+  - Regex: '^<[a-z_]+>'
+    Priority: 3
+  - Regex: '.*'
+    Priority: 4

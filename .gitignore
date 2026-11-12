@@ -1,0 +1,47 @@
+# Build output (all presets build into build/<preset>)
+/build/
+/out/
+
+# CMake artifacts produced by in-source runs (should not happen, but just in case)
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# clangd index cache
+.cache/
+
+# Compiled objects and binaries
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# Emscripten output (future)
+*.wasm
+
+# VS Code: keep shared config, ignore personal state
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+*.code-workspace
+
+# Visual Studio / Rider
+.vs/
+.idea/
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
