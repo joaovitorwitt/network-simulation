@@ -13,6 +13,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF) # -std=c++20, not -std=gnu++20
 
+# We don't use C++20 modules (yet). Turning off the module scan makes builds
+# faster and keeps compile_commands.json free of flags clangd can't parse.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # compile_commands.json for clangd (also set by the presets).
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
