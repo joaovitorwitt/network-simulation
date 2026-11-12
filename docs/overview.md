@@ -43,4 +43,5 @@ the presentation layer. See [decisions/0001](decisions/0001-separate-core-from-p
 
 ## Status
 
-Repository and toolchain set up; simulation not started.
+Early phase: repository and toolchain set up, simulation not started. The structure and
+plans described in these docs are the current direction and are expected to evolve.

@@ -19,7 +19,11 @@ differentiator: behavior must match what Wireshark would show.**
 - Small commits with clear messages (Conventional Commits style: `feat(core): ...`).
   **Ask before pushing.**
 
-## Architecture (decided — see docs/decisions/)
+## Architecture (current direction — see docs/decisions/)
+
+The project is in an early phase: these decisions and the docs reflect the current plan
+and may change. Treat them as defaults, not as untouchable rules; propose changes when
+something doesn't fit.
 
 1. **core** (`core/`, target `netsim_core`, alias `netsim::core`, namespace `netsim`):
    pure C++20 simulation library. No window, graphics or engine. **Deterministic**: same

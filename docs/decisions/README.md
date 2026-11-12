@@ -1,8 +1,10 @@
 # Architecture decision records
 
 Short records of architectural decisions: the context, what was decided, and the
-consequences. Records are not edited after they are accepted; a later record supersedes
-an earlier one instead.
+consequences. They describe the **current direction**, not permanent rules — the project
+is in an early phase and any of them can change. While things are still moving, it is
+fine to edit a record directly; once the project stabilizes, prefer writing a new record
+that supersedes the old one, so the history of *why* is kept.
 
 | # | Decision | Status |
 |---|---|---|
