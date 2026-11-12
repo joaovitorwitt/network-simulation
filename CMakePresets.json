@@ -1,0 +1,73 @@
+{
+  "version": 10,
+  "cmakeMinimumRequired": { "major": 3, "minor": 31, "patch": 0 },
+  "$comment": [
+    "Usage: cmake --preset debug && cmake --build --preset debug && ctest --preset debug",
+    "On Windows, run from a 'Developer PowerShell for VS' (or let VS Code's CMake Tools set it up).",
+    "",
+    "Future preset (web demo), to be added with the presentation layer:",
+    "  {",
+    "    \"name\": \"emscripten\",",
+    "    \"inherits\": \"release\",",
+    "    \"toolchainFile\": \"$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake\",",
+    "    \"cacheVariables\": { \"NETSIM_BUILD_TESTS\": \"OFF\" }",
+    "  }"
+  ],
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "$comment": "'external' tells IDEs (VS Code CMake Tools, Visual Studio) to load the MSVC environment themselves. Ignored on Linux.",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (+ sanitizers)",
+      "description": "Debug build with AddressSanitizer (and UBSan on GCC/Clang).",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "NETSIM_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release",
+      "description": "Optimized build with debug info.",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "ci",
+      "displayName": "CI",
+      "description": "Debug + sanitizers + warnings as errors. Used by GitHub Actions.",
+      "inherits": "debug",
+      "cacheVariables": {
+        "NETSIM_WARNINGS_AS_ERRORS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "ci", "configurePreset": "ci" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "stopOnFailure": false }
+    },
+    { "name": "debug", "inherits": "base", "configurePreset": "debug" },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "ci", "inherits": "base", "configurePreset": "ci" }
+  ]
+}
