@@ -1,26 +1,77 @@
-include(FetchContent)
+# Two Catch2 test executables, both run by CTest:
+#   netsim_tests  the simulation core (core/)
+#   engine_tests  the engine modules (engine/), copied from carcosa v0.1.0 (ADR-0005)
 
-# Catch2 pinned to an exact release tag. SYSTEM marks its headers as system
-# headers, so our strict warnings are not reported for its code.
-FetchContent_Declare(
-    Catch2
-    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-    GIT_TAG v3.16.1
-    GIT_SHALLOW TRUE
-    SYSTEM)
+# Catch2 is declared (pinned by URL and SHA256) in cmake/Dependencies.cmake.
 FetchContent_MakeAvailable(Catch2)
 
 # Catch2 uses exceptions internally (see netsim_enable_exceptions).
 netsim_enable_exceptions(Catch2)
 netsim_enable_exceptions(Catch2WithMain)
 
+# Catch.cmake registers every TEST_CASE as its own CTest test.
+list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+include(Catch)
+
+# --- netsim_tests ------------------------------------------------------------
 add_executable(netsim_tests version_test.cpp)
 
 # Catch2::Catch2WithMain provides main(); we only write TEST_CASEs.
 target_link_libraries(netsim_tests PRIVATE netsim::core Catch2::Catch2WithMain)
 netsim_set_test_options(netsim_tests)
-
-# Register every TEST_CASE as its own CTest test.
-list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
-include(Catch)
 catch_discover_tests(netsim_tests)
+
+# --- engine_tests ------------------------------------------------------------
+add_executable(engine_tests
+    engine/core/assert_disabled_test.cpp
+    engine/core/assert_test.cpp
+    engine/core/clock_test.cpp
+    engine/core/file_test.cpp
+    engine/core/fixed_timestep_test.cpp
+    engine/core/log_test.cpp
+    engine/core/result_test.cpp
+    engine/core/utf8_test.cpp
+    engine/math/mat4_test.cpp
+    engine/math/vec2_test.cpp
+    engine/math/vec3_vec4_test.cpp
+)
+
+if(NETSIM_BUILD_DATA)
+    target_sources(engine_tests PRIVATE
+        engine/data/image_test.cpp
+        engine/data/json_test.cpp
+    )
+    target_link_libraries(engine_tests PRIVATE engine::data)
+endif()
+
+# Platform tests only exist when the platform module is built.
+if(NETSIM_BUILD_PLATFORM)
+    target_sources(engine_tests PRIVATE
+        engine/platform/input_test.cpp
+        engine/platform/paths_test.cpp
+        engine/platform/platform_test.cpp
+        engine/platform/window_test.cpp
+    )
+    # SDL3 directly too: the input tests push synthetic SDL events.
+    target_link_libraries(engine_tests PRIVATE engine::platform SDL3::SDL3)
+endif()
+
+# CI machines have no GPU: these tests only check what works without one.
+if(NETSIM_BUILD_RENDER)
+    target_sources(engine_tests PRIVATE
+        engine/render/camera_2d_test.cpp
+        engine/render/context_test.cpp
+        engine/render/font_test.cpp
+        engine/render/quad_list_test.cpp
+        engine/render/shader_test.cpp
+    )
+    target_link_libraries(engine_tests PRIVATE engine::render)
+endif()
+
+target_link_libraries(engine_tests PRIVATE engine::core engine::math Catch2::Catch2WithMain)
+netsim_set_test_options(engine_tests)
+# The font tests read the fonts in assets/.
+netsim_copy_assets(engine_tests)
+
+# PRE_TEST: the list of tests is read when ctest runs, not right after linking.
+catch_discover_tests(engine_tests DISCOVERY_MODE PRE_TEST)

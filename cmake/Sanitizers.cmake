@@ -14,7 +14,9 @@ macro(netsim_enable_sanitizers)
         add_compile_options(/fsanitize=address)
         # ASan is incompatible with run-time checks (/RTC1, a Debug default)
         # and with incremental linking.
+        # Both languages: SDL3, yyjson, glad and stb are compiled as C.
         string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+        string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
         add_link_options(/INCREMENTAL:NO)
 
         # Executables need the ASan runtime DLL at run time. Copy it next to

@@ -8,14 +8,14 @@ namespace netsim {
 
 Version version() noexcept {
     return Version{
-        .major = detail::version_major,
-        .minor = detail::version_minor,
-        .patch = detail::version_patch,
+        .major = detail::VersionMajor,
+        .minor = detail::VersionMinor,
+        .patch = detail::VersionPatch,
     };
 }
 
 std::string_view version_string() noexcept {
-    return detail::version_string;
+    return detail::VersionString;
 }
 
 } // namespace netsim

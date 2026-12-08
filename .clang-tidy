@@ -46,6 +46,12 @@ CheckOptions:
   - { key: readability-identifier-naming.PrivateMemberSuffix,  value: _ }
   - { key: readability-identifier-naming.ProtectedMemberCase,  value: lower_case }
   - { key: readability-identifier-naming.ProtectedMemberSuffix, value: _ }
-  - { key: readability-identifier-naming.ConstexprVariableCase, value: lower_case }
+  # Named constants (constexpr, and const at namespace or class scope) are CamelCase,
+  # like types, so they stand out from variables (convention kept from carcosa).
+  - { key: readability-identifier-naming.ConstexprVariableCase, value: CamelCase }
+  - { key: readability-identifier-naming.GlobalConstantCase,    value: CamelCase }
+  - { key: readability-identifier-naming.StaticConstantCase,    value: CamelCase }
+  # Exception: the fundamental aliases i8..i64, u8..u64, f32, f64 in engine/core/types.hpp.
+  - { key: readability-identifier-naming.TypeAliasIgnoredRegexp, value: '^[iuf](8|16|32|64)$' }
   - { key: readability-identifier-naming.MacroDefinitionCase,  value: UPPER_CASE }
   - { key: readability-identifier-naming.MacroDefinitionPrefix, value: NETSIM_ }

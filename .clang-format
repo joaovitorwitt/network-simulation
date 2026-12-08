@@ -27,7 +27,7 @@ SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
   # 1. Project headers
-  - Regex: '^<netsim/'
+  - Regex: '^<(netsim|engine)/'
     Priority: 1
   # 2. Third-party headers (anything with a slash or extension)
   - Regex: '^<.*\.(h|hpp)>'
