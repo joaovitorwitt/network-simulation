@@ -14,6 +14,16 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Development packages SDL3 needs on Linux for windows (X11 and Wayland),
+  # input, OpenGL/EGL and audio. The tests run headless, but SDL3 is built
+  # with these backends. List kept from carcosa v0.1.0 (docs/decisions/0005).
+  SDL_LINUX_PACKAGES: >-
+    pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
+    libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev
+    libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
+    libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+
 jobs:
   build-and-test:
     name: ${{ matrix.name }}
@@ -22,19 +32,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux GCC, os: ubuntu-24.04, cxx: g++ }
-          - { name: Linux Clang, os: ubuntu-24.04, cxx: clang++ }
-          - { name: Windows MSVC, os: windows-2025, cxx: cl }
+          - { name: Linux GCC, os: ubuntu-24.04, cc: gcc, cxx: g++ }
+          - { name: Linux Clang, os: ubuntu-24.04, cc: clang, cxx: clang++ }
+          - { name: Windows MSVC, os: windows-2025, cc: cl, cxx: cl }
 
+    # C too: SDL3, yyjson, glad and stb are C code, and must use the same
+    # compiler family as our C++ (sanitizer runtimes must match).
     env:
+      CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Ninja (Linux)
+      - name: Install Ninja and SDL3 dependencies (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build $SDL_LINUX_PACKAGES
 
       # Recent kernels use more ASLR entropy than older ASan runtimes expect,
       # which makes sanitized binaries crash at startup. 28 bits is the classic value.
@@ -66,3 +79,14 @@ jobs:
 
       - name: Test
         run: ctest --preset ci
+
+  # Every third-party component must have its license in THIRD_PARTY_NOTICES.txt
+  # (docs/decisions/0005). Needs only CMake, no compiler.
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check third-party notices
+        run: cmake -P tools/check-notices.cmake
