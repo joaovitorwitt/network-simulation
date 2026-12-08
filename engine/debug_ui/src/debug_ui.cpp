@@ -9,13 +9,19 @@
 
 #include "engine/core/assert.hpp"
 #include "engine/core/log.hpp"
+#include "engine/core/result.hpp"
+#include "engine/platform/platform.hpp"
 #include "engine/platform/sdl_access.hpp"
+#include "engine/platform/window.hpp"
+#include "engine/render/context.hpp"
 
 namespace engine::debug_ui {
 
 namespace {
 
-// ImGui keeps one global context, so only one DebugUi may exist.
+// ImGui keeps one global context, so only one DebugUi may exist; this flag
+// mirrors that global state.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 bool debug_ui_exists = false;
 
 // Receives every SDL event from poll_events (the platform's event hook) and
@@ -30,7 +36,7 @@ void forward_event_to_imgui(const SDL_Event& event, void* /*user_data*/) {
 namespace detail {
 
 struct DebugUiState {
-    platform::Platform* platform; // not owned; to remove the event hook
+    platform::Platform* platform = nullptr; // not owned; to remove the event hook
     bool in_frame = false;
 };
 
@@ -58,11 +64,10 @@ core::Result<DebugUi> init_debug_ui(platform::Platform& platform, platform::Wind
     io.IniFilename = nullptr;
     ImGui::StyleColorsDark();
 
-    if (!desc.font_path.empty()) {
-        if (io.Fonts->AddFontFromFileTTF(desc.font_path.c_str(), desc.font_size) == nullptr) {
-            core::log_warning("debug UI: could not load font '{}', using the built-in one",
-                              desc.font_path);
-        }
+    if ((!desc.font_path.empty()) &&
+        (io.Fonts->AddFontFromFileTTF(desc.font_path.c_str(), desc.font_size) == nullptr)) {
+        core::log_warning("debug UI: could not load font '{}', using the built-in one",
+                          desc.font_path);
     }
 
     // The backends: SDL3 for input, OpenGL 3 for drawing. The context handle

@@ -5,6 +5,8 @@
 #include <cstddef>
 
 #include "engine/core/assert.hpp"
+#include "engine/render/context.hpp"
+#include "engine/render/gl_handle.hpp"
 
 namespace engine::render {
 
@@ -18,7 +20,10 @@ Texture create_texture(Context& context, const TextureDesc& desc) {
     GLuint name = 0;
     glGenTextures(1, &name);
     Texture texture{
-        .handle = GlHandle{GlObject::Texture, name}, .width = desc.width, .height = desc.height};
+        .handle = GlHandle{GlObject::Texture, name},
+        .width = desc.width,
+        .height = desc.height,
+    };
 
     glBindTexture(GL_TEXTURE_2D, texture.handle.id());
     const GLint filter = desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR;

@@ -32,9 +32,8 @@ enum class GlObject : u8 {
 class GlHandle {
   public:
     GlHandle() = default;
-    // Takes ownership of an object just created by OpenGL. (The parameter names
-    // differ from the members' so they do not shadow them.)
-    GlHandle(GlObject object_kind, u32 gl_name) : kind(object_kind), object(gl_name) {}
+    // Takes ownership of an object just created by OpenGL.
+    GlHandle(GlObject object_kind, u32 gl_name) : kind_(object_kind), object_(gl_name) {}
 
     ~GlHandle();
 
@@ -46,14 +45,14 @@ class GlHandle {
     GlHandle& operator=(GlHandle&& other) noexcept;
 
     // The OpenGL name, for passing to OpenGL functions. 0 if empty.
-    [[nodiscard]] u32 id() const { return object; }
+    [[nodiscard]] u32 id() const { return object_; }
 
     // Deletes the object now (if any) and leaves the handle empty.
     void reset();
 
   private:
-    GlObject kind = GlObject::Buffer;
-    u32 object = 0;
+    GlObject kind_ = GlObject::Buffer;
+    u32 object_ = 0;
 };
 
 } // namespace engine::render

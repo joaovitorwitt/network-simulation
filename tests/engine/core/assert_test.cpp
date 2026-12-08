@@ -1,13 +1,14 @@
 #include <engine/core/assert.hpp>
 
-#include <catch2/catch_test_macros.hpp>
-
-#include <string_view>
-
 // In builds where assertions are disabled (Release without
 // NETSIM_FORCE_ASSERTS), these tests do not apply; assert_disabled_test.cpp
 // covers the disabled form in every build.
 #if NETSIM_ASSERTS_ENABLED
+
+// Inside the #if: in builds without assertions nothing below uses them.
+#include <catch2/catch_test_macros.hpp>
+
+#include <string_view>
 
 // These tests replace the default handler (which would abort the test run)
 // with one that records each failure and returns.

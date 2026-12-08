@@ -6,6 +6,8 @@
 #include <string>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/result.hpp"
+#include "engine/platform/platform.hpp"
 
 namespace engine::platform {
 
@@ -26,11 +28,11 @@ void set_opengl_attributes() {
     // Not const: the #if blocks below change it, but not in every configuration
     // (a Release build off macOS changes nothing, which misc-const-correctness flags).
     Uint32 context_flags = 0; // NOLINT(misc-const-correctness)
-#if defined(__APPLE__)
+#ifdef __APPLE__
     // macOS only provides core profiles that are "forward compatible".
     context_flags |= SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG;
 #endif
-#if !defined(NDEBUG)
+#ifndef NDEBUG
     // A debug context reports errors as messages (logged by the render module).
     context_flags |= SDL_GL_CONTEXT_DEBUG_FLAG;
 #endif

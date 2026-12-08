@@ -20,8 +20,8 @@ namespace engine::render {
 
 // A filled rectangle, axis-aligned.
 struct Quad {
-    math::Vec2 position;                      // top-left corner, in world coordinates
-    math::Vec2 size;                          // width and height
+    math::Vec2 position{};                    // top-left corner, in world coordinates
+    math::Vec2 size{};                        // width and height
     math::Vec4 color{1.0f, 1.0f, 1.0f, 1.0f}; // multiplied with the texture's color
     const Texture* texture = nullptr;         // nullptr: plain color
     math::Vec2 uv_min{0.0f, 0.0f};            // texture coordinate at the top-left corner

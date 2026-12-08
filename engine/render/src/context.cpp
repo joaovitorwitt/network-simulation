@@ -8,13 +8,16 @@
 
 #include "engine/core/assert.hpp"
 #include "engine/core/log.hpp"
+#include "engine/core/result.hpp"
+#include "engine/math/vec4.hpp"
 #include "engine/platform/sdl_access.hpp"
+#include "engine/platform/window.hpp"
 
 namespace engine::render {
 
 namespace {
 
-#if !defined(NDEBUG)
+#ifndef NDEBUG
 // Called by the driver for every message of a debug context (GL_KHR_debug):
 // errors, warnings about slow or deprecated usage, and information.
 void GLAD_API_PTR on_gl_debug_message(GLenum /*source*/, GLenum type, GLuint id, GLenum severity,
@@ -40,6 +43,7 @@ void GLAD_API_PTR on_gl_debug_message(GLenum /*source*/, GLenum type, GLuint id,
 // glGetString returns unsigned characters; convert for printing.
 const char* gl_string(GLenum name) {
     const GLubyte* text = glGetString(name);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     return text != nullptr ? reinterpret_cast<const char*>(text) : "(unknown)";
 }
 
@@ -56,11 +60,14 @@ core::Result<Context> create_context(platform::Window& window, const ContextDesc
     // Also makes the new context current: OpenGL calls on this thread go to it.
     SDL_GLContext gl_context = SDL_GL_CreateContext(sdl_window);
     if (gl_context == nullptr) {
-        return core::Error{std::string{"could not create the OpenGL context: "} + SDL_GetError() +
-                           " (was the window created with WindowDesc{.opengl = true}?)"};
+        return core::Error{
+            std::string{"could not create the OpenGL context: "} + SDL_GetError() +
+                " (was the window created with WindowDesc{.opengl = true}?)",
+        };
     }
-    Context context{.handle =
-                        std::unique_ptr<SDL_GLContextState, detail::ContextDeleter>{gl_context}};
+    Context context{
+        .handle = std::unique_ptr<SDL_GLContextState, detail::ContextDeleter>{gl_context},
+    };
 
     // Ask the driver for the address of every OpenGL function (see
     // third_party/glad/README.md). Returns 0 on failure, otherwise the version.
@@ -71,13 +78,15 @@ core::Result<Context> create_context(platform::Window& window, const ContextDesc
     const int major = GLAD_VERSION_MAJOR(version);
     const int minor = GLAD_VERSION_MINOR(version);
     if (major < 3 || (major == 3 && minor < 3)) {
-        return core::Error{std::string{"OpenGL 3.3 is required, but the driver provides "} +
-                           std::to_string(major) + "." + std::to_string(minor)};
+        return core::Error{
+            std::string{"OpenGL 3.3 is required, but the driver provides "} +
+                std::to_string(major) + "." + std::to_string(minor),
+        };
     }
     core::log_info("OpenGL {}.{}: {} ({})", major, minor, gl_string(GL_RENDERER),
                    gl_string(GL_VENDOR));
 
-#if !defined(NDEBUG)
+#ifndef NDEBUG
     // The extension is present when the driver supports it; the debug context
     // itself was requested by the platform when the window was created.
     if (GLAD_GL_KHR_debug != 0) {

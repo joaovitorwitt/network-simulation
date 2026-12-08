@@ -1,3 +1,4 @@
+#include <engine/core/clock.hpp>
 #include <engine/core/fixed_timestep.hpp>
 
 #include <catch2/catch_test_macros.hpp>

@@ -41,16 +41,16 @@ struct Vec3 {
 }
 
 [[nodiscard]] constexpr f32 dot(Vec3 a, Vec3 b) {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z);
 }
 
 // Cross product: a vector perpendicular to both a and b, following the
 // right-hand rule; its length is |a| * |b| * sin(angle between them).
 [[nodiscard]] constexpr Vec3 cross(Vec3 a, Vec3 b) {
     return Vec3{
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x,
+        (a.y * b.z) - (a.z * b.y),
+        (a.z * b.x) - (a.x * b.z),
+        (a.x * b.y) - (a.y * b.x),
     };
 }
 

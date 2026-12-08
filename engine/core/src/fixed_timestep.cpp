@@ -1,6 +1,8 @@
 #include "engine/core/fixed_timestep.hpp"
 
 #include "engine/core/assert.hpp"
+#include "engine/core/clock.hpp"
+#include "engine/core/types.hpp"
 
 namespace engine::core {
 

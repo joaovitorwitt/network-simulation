@@ -1,5 +1,6 @@
 #include "engine/core/file.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -9,6 +10,9 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
 
 namespace engine::core {
 
@@ -46,6 +50,7 @@ Result<std::vector<u8>> read_file(std::string_view utf8_path) {
 
     std::vector<u8> bytes(static_cast<std::size_t>(size));
     // istream::read takes char*; u8 and char have the same size and layout.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
     if (!file) {
         return Error{std::format("could not read '{}'", utf8_path)};
@@ -65,6 +70,8 @@ Result<void> write_file(std::string_view utf8_path, std::span<const u8> bytes) {
         if (!file) {
             return Error{std::format("could not create '{}.tmp'", utf8_path)};
         }
+        // ostream::write takes const char*; same bytes, seen as char.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         file.write(reinterpret_cast<const char*>(bytes.data()),
                    static_cast<std::streamsize>(bytes.size()));
         // close() writes out what the stream still holds in memory; a full disk
@@ -91,6 +98,7 @@ Result<void> write_file(std::string_view utf8_path, std::span<const u8> bytes) {
 
 Result<void> write_text_file(std::string_view utf8_path, std::string_view text) {
     // The same bytes, seen as u8 instead of char (same size and layout).
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     const std::span<const u8> bytes{reinterpret_cast<const u8*>(text.data()), text.size()};
     return write_file(utf8_path, bytes);
 }

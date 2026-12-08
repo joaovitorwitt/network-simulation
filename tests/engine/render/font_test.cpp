@@ -1,12 +1,15 @@
 #include <engine/core/file.hpp>
 #include <engine/core/result.hpp>
+#include <engine/core/types.hpp>
 #include <engine/math/vec2.hpp>
 #include <engine/platform/paths.hpp>
 #include <engine/render/font.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using engine::f32;
@@ -111,6 +114,6 @@ TEST_CASE("measure_text reports the longest line and the total height", "[render
     const engine::math::Vec2 size = engine::render::measure_text(atlas.layout, "xx\nxxxx\nx");
 
     CHECK(size.x == advance * 4.0f);
-    CHECK(size.y == 2.0f * m.line_height + m.ascent + m.descent);
+    CHECK(size.y == (2.0f * m.line_height) + m.ascent + m.descent);
     CHECK(engine::render::measure_text(atlas.layout, "") == engine::math::Vec2{0.0f, 0.0f});
 }

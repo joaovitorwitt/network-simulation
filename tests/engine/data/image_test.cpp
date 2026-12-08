@@ -1,5 +1,6 @@
 #include <engine/core/file.hpp>
 #include <engine/core/result.hpp>
+#include <engine/core/types.hpp>
 #include <engine/data/image.hpp>
 
 #include <catch2/catch_test_macros.hpp>

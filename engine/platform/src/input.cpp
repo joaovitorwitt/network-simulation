@@ -5,6 +5,8 @@
 #include <cstddef>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/types.hpp"
+#include "engine/platform/platform.hpp"
 #include "platform_state.hpp"
 
 namespace engine::platform {

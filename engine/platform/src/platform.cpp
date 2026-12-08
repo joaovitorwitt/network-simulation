@@ -6,6 +6,7 @@
 #include <string>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/result.hpp"
 #include "engine/platform/sdl_access.hpp"
 #include "platform_state.hpp"
 
@@ -13,7 +14,9 @@ namespace engine::platform {
 
 namespace {
 
-// SDL has one global state, so only one Platform may exist at a time.
+// SDL has one global state, so only one Platform may exist at a time; this
+// flag mirrors that global state.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 bool platform_exists = false;
 
 } // namespace

@@ -18,21 +18,26 @@ void default_log_handler(const LogMessage& message) {
     const std::string_view file = file_name_only(message.location.file_name());
     // %.*s prints a string that is not null-terminated: the int before it is
     // the number of characters to print.
-    std::fprintf(stderr, "[%s] %.*s:%u: %.*s\n", log_level_name(message.level),
-                 static_cast<int>(file.size()), file.data(),
-                 static_cast<unsigned>(message.location.line()),
-                 static_cast<int>(message.text.size()), message.text.data());
+    // A log line that cannot be written is dropped: logging must never fail the
+    // program, so the result is explicitly ignored.
+    static_cast<void>(std::fprintf(stderr, "[%s] %.*s:%u: %.*s\n", log_level_name(message.level),
+                                   static_cast<int>(file.size()), file.data(),
+                                   static_cast<unsigned>(message.location.line()),
+                                   static_cast<int>(message.text.size()), message.text.data()));
 }
 
-#if defined(NDEBUG)
+#ifdef NDEBUG
 constexpr LogLevel DefaultMinLevel = LogLevel::Info;
 #else
 constexpr LogLevel DefaultMinLevel = LogLevel::Debug;
 #endif
 
-// File-local state, changed only through the functions below.
+// File-local state, changed only through the functions below. Global on
+// purpose: any code may log, without passing a logger around.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 LogHandler current_handler = default_log_handler;
 LogLevel current_min_level = DefaultMinLevel;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 } // namespace
 

@@ -52,13 +52,13 @@ class [[nodiscard]] Result {
   public:
     // Both constructors are implicit on purpose, so a function returning
     // Result<T> can write `return value;` or `return Error{...};`.
-    // NOLINTNEXTLINE(misc-explicit-constructor)
-    Result(T value) : storage(std::move(value)) {}
-    // NOLINTNEXTLINE(misc-explicit-constructor)
-    Result(Error error) : storage(std::move(error)) {}
+    // NOLINTNEXTLINE(misc-explicit-constructor,cppcoreguidelines-explicit-constructor)
+    Result(T value) : storage_(std::move(value)) {}
+    // NOLINTNEXTLINE(misc-explicit-constructor,cppcoreguidelines-explicit-constructor)
+    Result(Error error) : storage_(std::move(error)) {}
 
     // True when this Result holds a value (success).
-    [[nodiscard]] bool has_value() const { return std::holds_alternative<T>(storage); }
+    [[nodiscard]] bool has_value() const { return std::holds_alternative<T>(storage_); }
 
     // Lets callers write `if (result)` or `if (!result)`. explicit prevents
     // accidental conversions such as `int n = result;`.
@@ -68,22 +68,22 @@ class [[nodiscard]] Result {
     // std::unique_ptr), move it out: `auto p = std::move(result.value());`.
     [[nodiscard]] T& value() {
         NETSIM_ASSERT(has_value(), "Result::value() called on a failed Result");
-        return *std::get_if<T>(&storage);
+        return *std::get_if<T>(&storage_);
     }
     [[nodiscard]] const T& value() const {
         NETSIM_ASSERT(has_value(), "Result::value() called on a failed Result");
-        return *std::get_if<T>(&storage);
+        return *std::get_if<T>(&storage_);
     }
 
     [[nodiscard]] const Error& error() const {
         NETSIM_ASSERT(!has_value(), "Result::error() called on a successful Result");
-        return *std::get_if<Error>(&storage);
+        return *std::get_if<Error>(&storage_);
     }
 
   private:
     // std::variant holds exactly one of its types at a time, like a C union
     // that also remembers which member is active.
-    std::variant<T, Error> storage;
+    std::variant<T, Error> storage_;
 };
 
 // Result for operations that return nothing on success.
@@ -92,21 +92,21 @@ class [[nodiscard]] Result<void> {
   public:
     // Default-constructed means success: `return {};` or `return ok();`.
     Result() = default;
-    // NOLINTNEXTLINE(misc-explicit-constructor)
-    Result(Error error) : failure(std::move(error)), failed(true) {}
+    // NOLINTNEXTLINE(misc-explicit-constructor,cppcoreguidelines-explicit-constructor)
+    Result(Error error) : failure_(std::move(error)), failed_(true) {}
 
-    [[nodiscard]] bool has_value() const { return !failed; }
+    [[nodiscard]] bool has_value() const { return !failed_; }
 
     explicit operator bool() const { return has_value(); }
 
     [[nodiscard]] const Error& error() const {
-        NETSIM_ASSERT(failed, "Result::error() called on a successful Result");
-        return failure;
+        NETSIM_ASSERT(failed_, "Result::error() called on a successful Result");
+        return failure_;
     }
 
   private:
-    Error failure;
-    bool failed = false;
+    Error failure_;
+    bool failed_ = false;
 };
 
 // A successful Result<void>, for readability: `return ok();`.

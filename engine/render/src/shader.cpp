@@ -2,12 +2,19 @@
 
 #include <glad/gl.h>
 
+#include <cstddef>
 #include <format>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
+#include "engine/math/mat4.hpp"
+#include "engine/math/vec4.hpp"
+#include "engine/render/context.hpp"
+#include "engine/render/gl_handle.hpp"
 
 namespace engine::render {
 
@@ -44,9 +51,11 @@ core::Result<GlHandle> compile_stage(GLenum stage, std::string_view source,
     glGetShaderiv(shader.id(), GL_COMPILE_STATUS, &compiled);
     if (compiled == GL_FALSE) {
         // The log's line numbers count the #version line we added as line 1.
-        return core::Error{std::format("{} shader failed to compile (line numbers include the "
-                                       "added #version line):\n{}",
-                                       stage_name, shader_log(shader.id()))};
+        return core::Error{
+            std::format("{} shader failed to compile (line numbers include the "
+                        "added #version line):\n{}",
+                        stage_name, shader_log(shader.id())),
+        };
     }
     return shader;
 }
@@ -97,7 +106,8 @@ core::Result<Shader> create_shader(Context& context, std::string_view vertex_sou
     glGetProgramiv(program.id(), GL_LINK_STATUS, &linked);
     if (linked == GL_FALSE) {
         return core::Error{
-            std::format("shader program failed to link:\n{}", program_log(program.id()))};
+            std::format("shader program failed to link:\n{}", program_log(program.id())),
+        };
     }
     return Shader{.program = std::move(program)};
 }

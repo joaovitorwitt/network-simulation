@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 
+#include "engine/core/types.hpp"
 #include "engine/math/vec2.hpp"
+#include "engine/math/vec4.hpp"
+#include "engine/render/texture.hpp"
 
 namespace engine::render {
 
@@ -43,8 +47,12 @@ void add_corners(QuadList& list, const std::array<math::Vec2, 4>& corners, math:
 } // namespace
 
 std::array<u8, 4> pack_color(math::Vec4 color) {
-    return {pack_channel(color.x), pack_channel(color.y), pack_channel(color.z),
-            pack_channel(color.w)};
+    return {
+        pack_channel(color.x),
+        pack_channel(color.y),
+        pack_channel(color.z),
+        pack_channel(color.w),
+    };
 }
 
 u32 quad_count(const QuadList& list) {

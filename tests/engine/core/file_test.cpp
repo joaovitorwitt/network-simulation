@@ -1,10 +1,12 @@
 #include <engine/core/file.hpp>
 #include <engine/core/result.hpp>
+#include <engine/core/types.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +20,8 @@ namespace {
 std::string write_temp_file(std::u8string_view name, const std::vector<u8>& bytes) {
     const std::filesystem::path path = std::filesystem::temp_directory_path() / name;
     std::ofstream file{path, std::ios::binary};
+    // ostream::write takes const char*; same bytes, seen as char.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
     file.close();

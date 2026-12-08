@@ -8,15 +8,21 @@
 #include <cstddef>
 #include <format>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "engine/core/assert.hpp"
 #include "engine/core/file.hpp"
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/math/vec2.hpp"
+#include "engine/math/vec4.hpp"
+#include "engine/render/context.hpp"
 #include "engine/render/quad_list.hpp"
+#include "engine/render/renderer_2d.hpp"
+#include "engine/render/texture.hpp"
 
 namespace engine::render {
 
@@ -91,7 +97,8 @@ core::Result<FontAtlas> build_font_atlas(std::span<const u8> ttf_bytes, f32 pixe
         size *= 2;
         if (size > MaxAtlasSize) {
             return core::Error{
-                std::format("font size {} is too large for the atlas", pixel_height)};
+                std::format("font size {} is too large for the atlas", pixel_height),
+            };
         }
     }
 
@@ -131,7 +138,9 @@ core::Result<FontAtlas> build_font_atlas(std::span<const u8> ttf_bytes, f32 pixe
                                                              static_cast<int>(second));
             if (amount != 0) {
                 atlas.layout.kerning.push_back(KerningPair{
-                    .key = kerning_key(first, second), .amount = static_cast<f32>(amount) * scale});
+                    .key = kerning_key(first, second),
+                    .amount = static_cast<f32>(amount) * scale,
+                });
             }
         }
     }
@@ -140,10 +149,10 @@ core::Result<FontAtlas> build_font_atlas(std::span<const u8> ttf_bytes, f32 pixe
     // a color then tints the text, and alpha blending smooths its edges.
     atlas.rgba_pixels.resize(coverage.size() * 4);
     for (std::size_t i = 0; i < coverage.size(); ++i) {
-        atlas.rgba_pixels[i * 4 + 0] = 255;
-        atlas.rgba_pixels[i * 4 + 1] = 255;
-        atlas.rgba_pixels[i * 4 + 2] = 255;
-        atlas.rgba_pixels[i * 4 + 3] = coverage[i];
+        atlas.rgba_pixels[(i * 4) + 0] = 255;
+        atlas.rgba_pixels[(i * 4) + 1] = 255;
+        atlas.rgba_pixels[(i * 4) + 2] = 255;
+        atlas.rgba_pixels[(i * 4) + 3] = coverage[i];
     }
     return atlas;
 }
@@ -174,8 +183,11 @@ void layout_text(const FontLayout& layout, std::string_view utf8_text, math::Vec
             // Whole pixels: the bitmaps were rasterized for pixel-aligned
             // positions, and in-between positions look blurry.
             out.push_back(GlyphQuad{
-                .position = {std::round(pen_x + glyph.offset.x),
-                             std::round(baseline + glyph.offset.y)},
+                .position =
+                    {
+                        std::round(pen_x + glyph.offset.x),
+                        std::round(baseline + glyph.offset.y),
+                    },
                 .size = glyph.size,
                 .uv_min = glyph.uv_min,
                 .uv_max = glyph.uv_max,
@@ -216,7 +228,7 @@ math::Vec2 measure_text(const FontLayout& layout, std::string_view utf8_text) {
     }
     widest = std::max(widest, line_width);
     const FontMetrics& m = layout.metrics;
-    return {widest, static_cast<f32>(lines - 1) * m.line_height + m.ascent + m.descent};
+    return {widest, (static_cast<f32>(lines - 1) * m.line_height) + m.ascent + m.descent};
 }
 
 core::Result<Font> load_font(Context& context, std::span<const u8> ttf_bytes, f32 pixel_height) {
@@ -224,10 +236,12 @@ core::Result<Font> load_font(Context& context, std::span<const u8> ttf_bytes, f3
     if (!atlas) {
         return atlas.error();
     }
-    Texture texture = create_texture(context, {.width = atlas.value().width,
-                                               .height = atlas.value().height,
-                                               .rgba_pixels = atlas.value().rgba_pixels,
-                                               .filter = TextureFilter::Linear});
+    Texture texture = create_texture(context, {
+                                                  .width = atlas.value().width,
+                                                  .height = atlas.value().height,
+                                                  .rgba_pixels = atlas.value().rgba_pixels,
+                                                  .filter = TextureFilter::Linear,
+                                              });
     // The pixels now live on the GPU; only the layout is kept on the CPU.
     return Font{.layout = std::move(atlas.value().layout), .texture = std::move(texture)};
 }
@@ -249,12 +263,14 @@ void draw_text(Renderer2D& renderer, const Font& font, std::string_view utf8_tex
     std::vector<GlyphQuad> quads;
     layout_text(font.layout, utf8_text, position, quads);
     for (const GlyphQuad& quad : quads) {
-        draw_quad(renderer, Quad{.position = quad.position,
-                                 .size = quad.size,
-                                 .color = color,
-                                 .texture = &font.texture,
-                                 .uv_min = quad.uv_min,
-                                 .uv_max = quad.uv_max});
+        draw_quad(renderer, Quad{
+                                .position = quad.position,
+                                .size = quad.size,
+                                .color = color,
+                                .texture = &font.texture,
+                                .uv_min = quad.uv_min,
+                                .uv_max = quad.uv_max,
+                            });
     }
 }
 

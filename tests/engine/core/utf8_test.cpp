@@ -1,3 +1,4 @@
+#include <engine/core/types.hpp>
 #include <engine/core/utf8.hpp>
 
 #include <catch2/catch_test_macros.hpp>
