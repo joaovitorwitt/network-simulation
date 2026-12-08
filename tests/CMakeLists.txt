@@ -10,11 +10,15 @@ FetchContent_Declare(
     SYSTEM)
 FetchContent_MakeAvailable(Catch2)
 
+# Catch2 uses exceptions internally (see netsim_enable_exceptions).
+netsim_enable_exceptions(Catch2)
+netsim_enable_exceptions(Catch2WithMain)
+
 add_executable(netsim_tests version_test.cpp)
 
 # Catch2::Catch2WithMain provides main(); we only write TEST_CASEs.
 target_link_libraries(netsim_tests PRIVATE netsim::core Catch2::Catch2WithMain)
-netsim_set_project_options(netsim_tests)
+netsim_set_test_options(netsim_tests)
 
 # Register every TEST_CASE as its own CTest test.
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")

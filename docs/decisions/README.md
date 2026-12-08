@@ -12,6 +12,7 @@ that supersedes the old one, so the history of *why* is kept.
 | [0002](0002-cpp20-cmake-toolchain.md) | C++20 with CMake presets, Ninja and pinned FetchContent dependencies | Accepted |
 | [0003](0003-deterministic-simulation.md) | The simulation is deterministic across platforms | Accepted |
 | [0004](0004-network-design-and-learning-tool.md) | network-simulation is a network design and learning tool, not a game | Accepted |
+| [0006](0006-cpp20-c-like-subset-without-exceptions.md) | C++20 written as a C-like subset, without exceptions | Accepted |
 
 ## Template
 

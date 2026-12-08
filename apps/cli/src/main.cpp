@@ -1,20 +1,12 @@
 #include <netsim/version.hpp>
 
+#include <cstdio>
 #include <cstdlib>
-#include <exception>
-#include <iostream>
+#include <string_view>
 
-// Writing the error to std::cerr could itself throw; there is nothing better to
-// do at that point, so this clang-tidy check is silenced for main only.
-int main() { // NOLINT(bugprone-exception-escape)
-    // Never let an exception escape main: report it and exit with an error code.
-    try {
-        std::cout << "netsim " << netsim::version_string() << '\n';
-        return EXIT_SUCCESS;
-    } catch (const std::exception& e) {
-        std::cerr << "netsim: fatal error: " << e.what() << '\n';
-    } catch (...) {
-        std::cerr << "netsim: fatal error: unknown exception\n";
-    }
-    return EXIT_FAILURE;
+int main() {
+    // %.*s prints a string_view, which is not null-terminated.
+    const std::string_view version = netsim::version_string();
+    std::printf("netsim %.*s\n", static_cast<int>(version.size()), version.data());
+    return EXIT_SUCCESS;
 }
