@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.31)
 project(
     netsim
     VERSION 0.1.0
-    DESCRIPTION "Deterministic computer network simulator (core of a networking puzzle game)"
+    DESCRIPTION "Computer network design and learning tool with a deterministic simulator"
     LANGUAGES CXX)
 
 # --- Language standard -------------------------------------------------------

@@ -5,7 +5,7 @@
 
 ## Context
 
-The game ships natively (Windows first, via Steam) and in the browser. It needs
+The tool ships natively (Windows first) and in the browser. It needs
 predictable performance and direct control over memory layout, which matters when
 modelling packets as bytes. The developer works on Windows; CI must cover Linux too.
 

@@ -5,10 +5,10 @@
 
 ## Context
 
-Puzzle levels must behave the same for every player; solutions may be validated or
-replayed; bugs must be reproducible from a seed; tests must not be flaky. Being
-deterministic on one machine is easy, but the game runs on Windows (MSVC), Linux and the
-browser (Clang/Emscripten), and several standard C++ facilities produce different results
+A scenario must behave the same for every user; a design may be validated or replayed;
+bugs must be reproducible from a seed; tests must not be flaky. Being deterministic on one
+machine is easy, but the tool runs on Windows (MSVC), Linux and the browser
+(Clang/Emscripten), and several standard C++ facilities produce different results
 on different standard libraries.
 
 ## Decision
