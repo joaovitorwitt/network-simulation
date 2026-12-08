@@ -45,7 +45,10 @@ outside a Developer Prompt too.
 ### Warnings
 
 `cmake/CompilerWarnings.cmake` defines `netsim_set_project_options(<target>)`, applied to
-every target we own (not to third-party code). It enables `/W4` on MSVC and
+every library and app we own (not to third-party code): C++20, the warning set, and no C++
+exceptions ([decisions/0006](decisions/0006-cpp20-c-like-subset-without-exceptions.md)).
+Test executables use `netsim_set_test_options(<target>)` instead, which keeps exceptions
+on for Catch2. It enables `/W4` on MSVC and
 `-Wall -Wextra -Wpedantic` plus conversion and shadowing warnings on GCC/Clang.
 Conversion warnings matter for this project because protocol fields have exact widths
 (a 16-bit port, a 32-bit sequence number) and silent truncation is a real bug.

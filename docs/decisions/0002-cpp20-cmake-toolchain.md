@@ -1,6 +1,6 @@
 # 0002. C++20 with CMake presets, Ninja and pinned FetchContent dependencies
 
-- Status: Accepted
+- Status: Accepted; amended by [0006](0006-cpp20-c-like-subset-without-exceptions.md)
 - Date: 2026-11-11
 
 ## Context

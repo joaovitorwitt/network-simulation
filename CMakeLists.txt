@@ -24,6 +24,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # runtime DLLs (e.g. the MSVC AddressSanitizer runtime) sit side by side.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 
+# Our code is built without C++ exceptions (ADR-0006). With MSVC-style
+# compilers CMake turns them on (/EHsc) for every target; remove that default
+# here, before any target exists, so each target decides for itself through
+# netsim_disable_exceptions() / netsim_enable_exceptions().
+if(MSVC)
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 # --- Options -----------------------------------------------------------------
 option(NETSIM_BUILD_TESTS "Build the Catch2 test suite" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_BUILD_APPS "Build the applications under apps/" ${PROJECT_IS_TOP_LEVEL})

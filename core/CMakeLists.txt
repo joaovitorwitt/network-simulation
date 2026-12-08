@@ -13,5 +13,4 @@ target_include_directories(
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"      # <netsim/...> for consumers
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")   # implementation-only headers
 
-target_compile_features(netsim_core PUBLIC cxx_std_20)
 netsim_set_project_options(netsim_core)
