@@ -32,7 +32,7 @@ namespace engine::core {
 // Severity of a message, from least to most important.
 enum class LogLevel : u8 {
     Debug,   // details useful while working on a specific problem
-    Info,    // normal events worth knowing about ("level loaded")
+    Info,    // normal events worth knowing about ("document loaded")
     Warning, // something unexpected, but the program can continue normally
     Error,   // an operation failed
 };
