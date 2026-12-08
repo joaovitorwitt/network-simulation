@@ -1,7 +1,11 @@
 # 0001. Separate the simulation core from the presentation layer
 
-- Status: Accepted
+- Status: Accepted; the game and Steam parts are superseded by [0004](0004-network-design-and-learning-tool.md)
 - Date: 2026-11-11
+
+> Note (2026-12-07): the project is no longer a game; see
+> [0004](0004-network-design-and-learning-tool.md). The core/presentation split below still
+> holds; read "game" as "the design tool".
 
 ## Context
 

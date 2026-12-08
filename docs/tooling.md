@@ -4,7 +4,7 @@
 
 | Tool | Role |
 |---|---|
-| **MSVC** (VS Build Tools) | Compiler on Windows — the platform Steam players mostly use |
+| **MSVC** (VS Build Tools) | Compiler on Windows, the main desktop platform |
 | **GCC / Clang** | Compilers on Linux (CI); Clang will also be the base of Emscripten |
 | **CMake** | Describes the build (targets, dependencies, options) independent of compiler |
 | **Ninja** | Fast build executor that CMake generates files for |

@@ -1,9 +1,11 @@
 # network-simulation
 
-A computer network simulator that will become a puzzle game: players build and debug
-networks (switches, routers, ARP, IP, TCP, DNS) and learn how the Internet works while
-playing. Protocol realism is the core feature — what happens in the game should match
-what you would see in Wireshark.
+A tool for designing computer networks and learning how they work, in the spirit of
+SolidWorks or AutoCAD but for networks. Users build a network (hosts, switches, routers,
+links, addresses, routes, services), run it, and inspect every frame and packet on every
+layer: Ethernet, ARP, IP, TCP, DNS and more. The simulation follows Kurose and Ross,
+*Computer Networking: A Top-Down Approach*, and other sources. Protocol realism is the core
+feature: what happens on a simulated wire should match what you would see in Wireshark.
 
 This repository currently contains the **core** simulation library (pure C++20, no
 graphics), a small command-line app and the test suite. See [docs/](docs/README.md) for

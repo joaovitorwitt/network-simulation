@@ -2,10 +2,12 @@
 
 ## Project
 
-`network-simulation` is a computer network simulator that will become a puzzle game on
-Steam (in the spirit of Turing Complete and Zachtronics games). Players build and debug
-networks (switches, routers, ARP, IP, TCP, DNS). **Protocol realism is the main
-differentiator: behavior must match what Wireshark would show.**
+`network-simulation` is a tool for designing computer networks and learning how they work:
+SolidWorks or AutoCAD, but for networks (docs/decisions/0004). Users build networks
+(hosts, switches, routers, ARP, IP, TCP, DNS), run them and inspect every layer. The
+simulation follows Kurose and Ross, *Computer Networking: A Top-Down Approach*, plus other
+sources. It may have game-like elements, but it is **not a game**. **Protocol realism is
+the main differentiator: behavior must match what Wireshark would show.**
 
 ## Working with the user
 
@@ -28,8 +30,8 @@ something doesn't fit.
 1. **core** (`core/`, target `netsim_core`, alias `netsim::core`, namespace `netsim`):
    pure C++20 simulation library. No window, graphics or engine. **Deterministic**: same
    input + same seed => same result, on every platform. Testable from the terminal.
-2. **Presentation** (future, NOT now): own 2D engine on SDL3, own renderer, Dear ImGui for
-   internal tools, Steamworks SDK. Must also build for WebAssembly (Emscripten).
+2. **Presentation** (future): the design tool's UI on SDL3, OpenGL 3.3 and Dear ImGui
+   (editor, inspectors, diagrams). Must also build for WebAssembly (Emscripten).
 
 The core **never** depends on the presentation layer.
 
