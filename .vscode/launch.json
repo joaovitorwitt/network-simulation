@@ -21,6 +21,17 @@
       "args": ["--break"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
+    },
+    {
+      "name": "Debug engine tests (Windows/MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/bin/engine_tests.exe",
+      // --break: stop in the debugger at the first failing assertion.
+      // Add a test name or tag (e.g. "[render]") to run only some tests.
+      "args": ["--break"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
     }
   ]
 }

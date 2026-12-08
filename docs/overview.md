@@ -19,16 +19,17 @@ on a real one.
 
 ```
               ┌──────────────────────────────┐
-              │  Presentation (future)       │
-              │  design tool: SDL3, OpenGL,  │
-              │  Dear ImGui                  │
-              └──────────────┬───────────────┘
-                             │ depends on
-┌──────────────┐             ▼
-│ apps/cli     │──────► ┌──────────────┐ ◄────── tests/ (Catch2)
-│ (terminal)   │        │  core        │
-└──────────────┘        │  netsim_core │
-                        └──────────────┘
+              │  Design tool (future app)    │
+              └──────┬───────────────┬───────┘
+                     │ depends on    │
+                     ▼               ▼
+┌──────────────┐  ┌──────────────┐  ┌──────────────────────────────┐
+│ apps/cli     │─►│  core        │  │  engine (engine::<module>)   │
+│ (terminal)   │  │  netsim_core │  │  core, math, platform (SDL3),│
+└──────────────┘  └──────────────┘  │  render (OpenGL 3.3),        │
+                         ▲          │  debug_ui (Dear ImGui), data │
+                         │          └──────────────────────────────┘
+              tests/ (Catch2): netsim_tests, engine_tests
 ```
 
 - **core** — the simulation itself, as a C++20 static library with no graphics or
@@ -38,15 +39,22 @@ on a real one.
 - **apps/cli** — a terminal front end. Today it only prints the version; later it will
   run scenarios and dump traffic, which is the fastest way to inspect the simulation
   without the graphical tool.
-- **tests** — Catch2 unit tests for the core.
-- **Presentation layer** (not started) — the design tool: editor, inspectors and
-  diagrams on SDL3, OpenGL 3.3 and Dear ImGui, built for desktop and for the browser via
-  Emscripten.
+- **engine** — the foundation of the graphical tool: windows and input (SDL3), 2D
+  drawing and text (OpenGL 3.3, stb_truetype), developer UI (Dear ImGui), JSON and PNG
+  files (yyjson, stb_image). Copied once from carcosa v0.1.0 and owned here since
+  ([decisions/0005](decisions/0005-one-time-copy-of-the-carcosa-engine.md)). Each module is
+  a static library `engine::<module>`; their design is explained in
+  [decisions/carcosa/](decisions/carcosa/).
+- **tests** — Catch2 unit tests: `netsim_tests` for the core, `engine_tests` for the
+  engine (headless: CI has no GPU).
+- **Design tool** (not started) — the application: editor, inspectors and diagrams,
+  built on the engine and the core, for desktop and for the browser via Emscripten.
 
 The dependency direction is one-way: nothing in `core/` may include or link anything from
-the presentation layer. See [decisions/0001](decisions/0001-separate-core-from-presentation.md).
+the engine or the presentation layer. See [decisions/0001](decisions/0001-separate-core-from-presentation.md).
 
 ## Status
 
-Early phase: repository and toolchain set up, simulation not started. The structure and
+Early phase: repository, toolchain and engine foundation in place; simulation and design
+tool not started. The structure and
 plans described in these docs are the current direction and are expected to evolve.

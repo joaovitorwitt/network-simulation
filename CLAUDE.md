@@ -30,10 +30,16 @@ something doesn't fit.
 1. **core** (`core/`, target `netsim_core`, alias `netsim::core`, namespace `netsim`):
    pure C++20 simulation library. No window, graphics or engine. **Deterministic**: same
    input + same seed => same result, on every platform. Testable from the terminal.
-2. **Presentation** (future): the design tool's UI on SDL3, OpenGL 3.3 and Dear ImGui
-   (editor, inspectors, diagrams). Must also build for WebAssembly (Emscripten).
+2. **engine** (`engine/<module>/`, targets `engine_<module>`, aliases `engine::<module>`,
+   namespace `engine::<module>`, headers `<engine/<module>/...>`): `core`, `math`,
+   `platform` (SDL3), `render` (OpenGL 3.3), `debug_ui` (Dear ImGui), `data` (yyjson,
+   stb_image). Copied **once** from carcosa v0.1.0 and owned here (docs/decisions/0005);
+   carcosa is not a dependency, never add one back. Its design history is in
+   `docs/decisions/carcosa/` (comments cite "carcosa ADR-NNNN").
+3. **Design tool** (future app): editor, inspectors, diagrams, on the engine and the core.
+   Must also build for WebAssembly (Emscripten).
 
-The core **never** depends on the presentation layer.
+The core **never** depends on the engine or the presentation layer.
 
 Determinism rules for the core (docs/decisions/0003):
 - Use the project's own PRNG (to be written); never `std::*_distribution` or `rand()`.
@@ -51,10 +57,15 @@ Determinism rules for the core (docs/decisions/0003):
   constants (`constexpr`, namespace-scope `const`), private members end in `_`, macros
   `NETSIM_UPPER_CASE` (enforced by `.clang-tidy`).
 - Format with `.clang-format` (4 spaces, 100 columns).
-- Public headers: `core/include/netsim/*.hpp`, included as `<netsim/...>`.
-- Dependencies only via CMake `FetchContent` with a **pinned** tag/version.
-- Strong warnings on our targets (`netsim_set_project_options()` in
-  `cmake/CompilerWarnings.cmake`); warnings are errors only in the `ci` preset.
+- Public headers: `core/include/netsim/*.hpp`, included as `<netsim/...>`; engine headers
+  in `engine/<module>/include/engine/<module>/`, included as `<engine/<module>/...>`.
+- Downloaded dependencies only in `cmake/Dependencies.cmake`, pinned by URL + SHA256.
+  Small vendored code goes in `third_party/`. Every shipped component needs its license
+  in `THIRD_PARTY_NOTICES.txt` (checked in CI by `tools/check-notices.cmake`).
+- `engine/` and `tests/engine/` have their own `.clang-tidy` (carcosa's settings).
+- Strong warnings on our targets (`netsim_set_project_options()` for libraries and apps,
+  `netsim_set_test_options()` for tests, in `cmake/CompilerWarnings.cmake`); warnings are
+  errors only in the `ci` preset.
 
 ## Build and test
 
@@ -67,8 +78,13 @@ cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 ```
 
 Presets: `debug` (ASan, + UBSan on GCC/Clang), `release` (RelWithDebInfo), `ci` (debug +
-warnings as errors). Binaries land in `build/<preset>/bin/`. CI (GitHub Actions) runs the
-`ci` preset on Linux GCC, Linux Clang and Windows MSVC.
+warnings as errors). Binaries land in `build/<preset>/bin/` (tests: `netsim_tests`,
+`engine_tests`). CI (GitHub Actions) runs the `ci` preset on Linux GCC, Linux Clang and
+Windows MSVC, plus the third-party notices check. Linux needs SDL3's dev packages (README).
+
+On the dev machine, Windows Smart App Control may block freshly built unsigned test
+executables ("Uma política de Controle de Aplicativo bloqueou este arquivo"); then rely on
+CI for the test run.
 
 ## Documentation
 

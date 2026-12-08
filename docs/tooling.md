@@ -75,7 +75,10 @@ VS Code, where CMake Tools loads that environment automatically.
   project / third-party / standard library.
 - `.clang-tidy` — bug-finding, modernization, performance and readability checks, minus
   the noisy ones; also enforces the naming convention. `tests/.clang-tidy` relaxes a few
-  checks that Catch2's macros trigger.
+  checks that Catch2's macros trigger. `engine/.clang-tidy` and `tests/engine/.clang-tidy`
+  replace it for the engine code with the settings it was written under in carcosa
+  ([decisions/0005](decisions/0005-one-time-copy-of-the-carcosa-engine.md)); unifying the
+  two is future work.
 - `.clangd` — removes sanitizer flags from what clangd sees. On Windows, clang rejects
   ASan combined with the MSVC debug runtime, which would show a false error in every file.
   To run clang-tidy from the terminal, point it at the release build:
@@ -87,4 +90,19 @@ VS Code, where CMake Tools loads that environment automatically.
 
 `.github/workflows/ci.yml` runs the `ci` preset (configure, build, test) on every push to
 `main` and every pull request, on three configurations: Linux GCC, Linux Clang and
-Windows MSVC.
+Windows MSVC. On Linux it first installs SDL3's development packages. A separate job runs
+`cmake -P tools/check-notices.cmake`, which fails when a dependency, a `third_party/`
+folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`.
+
+The engine tests run headless: CI machines have no GPU, so they check what works without
+one (math, text layout, failures reported as errors). Drawing itself is checked by running
+the programs.
+
+## Dependencies
+
+`cmake/Dependencies.cmake` declares every downloaded dependency (Catch2, SDL3, Dear ImGui,
+yyjson) with a release URL and its SHA256, so a changed download fails the build. Nothing
+is downloaded until a `CMakeLists.txt` calls `FetchContent_MakeAvailable(<name>)`. The
+engine modules that need downloads can be turned off (`NETSIM_BUILD_PLATFORM`,
+`NETSIM_BUILD_RENDER`, `NETSIM_BUILD_DEBUG_UI`, `NETSIM_BUILD_DATA`). The file's header
+explains how to update a dependency.
