@@ -62,7 +62,8 @@ Determinism rules for the core (docs/decisions/0003):
 - Downloaded dependencies only in `cmake/Dependencies.cmake`, pinned by URL + SHA256.
   Small vendored code goes in `third_party/`. Every shipped component needs its license
   in `THIRD_PARTY_NOTICES.txt` (checked in CI by `tools/check-notices.cmake`).
-- `engine/` and `tests/engine/` have their own `.clang-tidy` (carcosa's settings).
+- One `.clang-tidy` for the whole repository (`tests/.clang-tidy` only relaxes Catch2
+  checks). A `NOLINT(check-name)` needs its reason in a comment next to it.
 - Strong warnings on our targets (`netsim_set_project_options()` for libraries and apps,
   `netsim_set_test_options()` for tests, in `cmake/CompilerWarnings.cmake`); warnings are
   errors only in the `ci` preset.
