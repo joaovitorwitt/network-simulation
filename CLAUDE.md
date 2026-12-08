@@ -47,8 +47,9 @@ Determinism rules for the core (docs/decisions/0003):
   (docs/decisions/0006): plain structs and free functions, **no exceptions** (errors are
   returned as values; the build passes `-fno-exceptions` / `/EHs-c-`), no `dynamic_cast`,
   restrained templates, no raw `new`/`delete`. Tests keep exceptions for Catch2.
-- Naming: `snake_case` for functions/variables/namespaces, `CamelCase` for types,
-  private members end in `_`, macros `NETSIM_UPPER_CASE` (enforced by `.clang-tidy`).
+- Naming: `snake_case` for functions/variables/namespaces, `CamelCase` for types and named
+  constants (`constexpr`, namespace-scope `const`), private members end in `_`, macros
+  `NETSIM_UPPER_CASE` (enforced by `.clang-tidy`).
 - Format with `.clang-format` (4 spaces, 100 columns).
 - Public headers: `core/include/netsim/*.hpp`, included as `<netsim/...>`.
 - Dependencies only via CMake `FetchContent` with a **pinned** tag/version.

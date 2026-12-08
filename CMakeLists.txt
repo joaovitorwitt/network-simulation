@@ -4,7 +4,9 @@ project(
     netsim
     VERSION 0.1.0
     DESCRIPTION "Computer network design and learning tool with a deterministic simulator"
-    LANGUAGES CXX)
+    # Our code is C++. C is enabled for third-party code written in C (SDL3,
+    # yyjson, glad, stb).
+    LANGUAGES C CXX)
 
 # --- Language standard -------------------------------------------------------
 # Every target also requests cxx_std_20 explicitly; these globals make sure
@@ -37,10 +39,29 @@ option(NETSIM_BUILD_TESTS "Build the Catch2 test suite" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_BUILD_APPS "Build the applications under apps/" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_ENABLE_SANITIZERS "Build with AddressSanitizer/UBSan where supported" OFF)
 option(NETSIM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)" OFF)
+option(NETSIM_FORCE_ASSERTS "Keep NETSIM_ASSERT enabled in Release builds too" OFF)
+
+# Engine modules (engine/, copied from carcosa v0.1.0; see ADR-0005). The
+# simulation core and the CLI need none of them; turning them off skips the
+# SDL3, Dear ImGui and yyjson downloads.
+option(NETSIM_BUILD_PLATFORM "Build engine::platform (downloads SDL3)" ON)
+option(NETSIM_BUILD_RENDER "Build engine::render (OpenGL 3.3)" ON)
+option(NETSIM_BUILD_DEBUG_UI "Build engine::debug_ui (downloads Dear ImGui)" ON)
+option(NETSIM_BUILD_DATA "Build engine::data: JSON and PNG files (downloads yyjson)" ON)
+
+# Rendering draws into a platform window; the debug UI is drawn by render.
+if(NETSIM_BUILD_RENDER AND NOT NETSIM_BUILD_PLATFORM)
+    message(FATAL_ERROR "NETSIM_BUILD_RENDER requires NETSIM_BUILD_PLATFORM=ON")
+endif()
+if(NETSIM_BUILD_DEBUG_UI AND NOT NETSIM_BUILD_RENDER)
+    message(FATAL_ERROR "NETSIM_BUILD_DEBUG_UI requires NETSIM_BUILD_RENDER=ON")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
-include(CompilerWarnings)
-include(Sanitizers)
+include(CompilerWarnings) # netsim_set_project_options(), netsim_set_test_options()
+include(Sanitizers)       # netsim_enable_sanitizers()
+include(Dependencies)     # pinned third-party downloads
+include(Assets)           # netsim_copy_assets(), netsim_copy_notices()
 
 # Sanitizers must be applied to *every* translation unit, including third-party
 # ones, so this runs before any target or dependency is defined.
@@ -50,6 +71,15 @@ endif()
 
 # --- Targets -----------------------------------------------------------------
 add_subdirectory(core)
+
+# Third-party code kept in this repository, as opposed to the downloads
+# declared in cmake/Dependencies.cmake.
+if(NETSIM_BUILD_RENDER)
+    add_subdirectory(third_party/glad)
+endif()
+add_subdirectory(third_party/stb) # stb_truetype (render) and stb_image (data)
+
+add_subdirectory(engine)
 
 if(NETSIM_BUILD_APPS)
     add_subdirectory(apps/cli)

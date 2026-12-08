@@ -1,0 +1,77 @@
+# clang-tidy settings for the engine code (engine/ and tests/engine/), kept as
+# they were in carcosa v0.1.0, where this code was written and checked
+# (docs/decisions/0005). They replace the repository's root .clang-tidy for
+# these folders (no InheritParentConfig). Unifying the two configurations is
+# future work: the root one enables more checks, which report hundreds of
+# style findings here (literal suffixes, include-cleaner, designated
+# initializers) that need their own cleanup.
+#
+# Checks list: https://clang.llvm.org/extra/clang-tidy/checks/list.html
+#
+# Groups enabled (each "-name" line turns one check back off):
+#   bugprone-*        likely bugs
+#   clang-analyzer-*  deep path-sensitive analysis (null derefs, leaks)
+#   misc-*            assorted useful checks
+#   modernize-*       prefer modern C++ equivalents
+#   performance-*     needless copies and slow patterns
+#   portability-*     code that behaves differently across platforms
+#   cppcoreguidelines-no-malloc / -owning-memory   no malloc/free, no raw owning new/delete
+#   readability-identifier-naming                  our naming conventions (carcosa ADR-0006)
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  misc-*,
+  -misc-include-cleaner,
+  -misc-non-private-member-variables-in-classes,
+  modernize-*,
+  -modernize-use-designated-initializers,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-identifier-naming
+
+# Why the disabled checks are off:
+#   bugprone-easily-swappable-parameters: flags every f(float, float); too noisy for math.
+#   misc-include-cleaner: useful but noisy at this stage; revisit later.
+#   misc-non-private-member-variables-in-classes: structs with public fields are our style.
+#   modernize-use-designated-initializers: Vec2{x, y} is clearer than Vec2{.x = x, .y = y}.
+#   modernize-use-trailing-return-type: "auto f() -> int" style is not ours.
+#   portability-avoid-pragma-once: every compiler we target supports #pragma once (carcosa ADR-0006).
+
+# Report problems in our own headers too, but not in third-party ones.
+HeaderFilterRegex: '(engine|tests)[/\\]'
+
+CheckOptions:
+  # misc-const-correctness: check local variables, but not parameters. A
+  # parameter's constness is part of what a function promises; functions that
+  # change state inside a C library (SDL, OpenGL) take non-const references on
+  # purpose, even though C++ only sees a pointer being passed along.
+  misc-const-correctness.AnalyzeParameters: false
+  # Naming conventions (carcosa ADR-0006). "CamelCase" here means PascalCase.
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  # Exception: the fundamental aliases i8..i64, u8..u64, f32, f64 in engine/core/types.hpp.
+  readability-identifier-naming.TypeAliasIgnoredRegexp: '^[iuf](8|16|32|64)$'
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.LocalConstantCase: lower_case
+  readability-identifier-naming.ConstantParameterCase: lower_case
+  # Named constants at namespace or class scope, and constexpr variables.
+  readability-identifier-naming.GlobalConstantCase: CamelCase
+  readability-identifier-naming.StaticConstantCase: CamelCase
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: CamelCase
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionPrefix: NETSIM_
