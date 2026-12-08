@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "engine/core/types.hpp"
+
 namespace engine::math {
 
 f32 length(Vec3 v) {

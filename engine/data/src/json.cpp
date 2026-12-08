@@ -14,13 +14,15 @@
 
 #include "engine/core/assert.hpp"
 #include "engine/core/file.hpp"
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
 
 namespace engine::data {
 
 namespace detail {
 
 struct JsonDocumentState {
-    yyjson_doc* doc; // owned: freed by the deleter
+    yyjson_doc* doc = nullptr; // owned: freed by the deleter
     std::string source_name;
 };
 
@@ -120,6 +122,7 @@ core::Result<JsonDocument> parse_json(std::string_view text, std::string_view so
     // not used here) parses in place. Without that flag the text is only read,
     // so removing const is safe.
     yyjson_doc* doc =
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
         yyjson_read_opts(const_cast<char*>(text.data()), text.size(), ReadFlags, nullptr, &error);
     if (doc == nullptr) {
         // yyjson reports a byte position; editors show lines and columns.
@@ -128,7 +131,8 @@ core::Result<JsonDocument> parse_json(std::string_view text, std::string_view so
         std::size_t character = 0;
         if (yyjson_locate_pos(text.data(), text.size(), error.pos, &line, &column, &character)) {
             return core::Error{
-                std::format("{}: line {}, column {}: {}", source_name, line, column, error.msg)};
+                std::format("{}: line {}, column {}: {}", source_name, line, column, error.msg),
+            };
         }
         return core::Error{std::format("{}: {}", source_name, error.msg)};
     }
@@ -149,6 +153,7 @@ core::Result<JsonDocument> load_json_file(std::string_view utf8_path) {
         return bytes.error();
     }
     // The same bytes, seen as char instead of u8 (same size and layout).
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     const std::string_view text{reinterpret_cast<const char*>(bytes.value().data()),
                                 bytes.value().size()};
     return parse_json(text, utf8_path);

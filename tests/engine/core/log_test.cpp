@@ -43,6 +43,8 @@ struct RecordingHandlerScope {
     }
     RecordingHandlerScope(const RecordingHandlerScope&) = delete;
     RecordingHandlerScope& operator=(const RecordingHandlerScope&) = delete;
+    RecordingHandlerScope(RecordingHandlerScope&&) = delete;
+    RecordingHandlerScope& operator=(RecordingHandlerScope&&) = delete;
 };
 
 } // namespace

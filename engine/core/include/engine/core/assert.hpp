@@ -17,8 +17,8 @@
 
 // NETSIM_ASSERTS_ENABLED is 1 or 0. It can be set from outside (the build
 // system does it for NETSIM_FORCE_ASSERTS); otherwise it follows NDEBUG.
-#if !defined(NETSIM_ASSERTS_ENABLED)
-#if defined(NDEBUG)
+#ifndef NETSIM_ASSERTS_ENABLED
+#ifdef NDEBUG
 #define NETSIM_ASSERTS_ENABLED 0
 #else
 #define NETSIM_ASSERTS_ENABLED 1
@@ -29,8 +29,8 @@ namespace engine::core {
 
 // What a failed assertion reports.
 struct AssertFailure {
-    const char* condition; // the condition as written in the source, e.g. "index < count"
-    const char* message;
+    const char* condition = ""; // the condition as written in the source, e.g. "index < count"
+    const char* message = "";
     std::source_location location; // file, line and function of the assertion
 };
 

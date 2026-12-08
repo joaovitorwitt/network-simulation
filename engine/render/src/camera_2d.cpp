@@ -1,6 +1,8 @@
 #include "engine/render/camera_2d.hpp"
 
 #include "engine/core/assert.hpp"
+#include "engine/math/mat4.hpp"
+#include "engine/math/vec2.hpp"
 
 namespace engine::render {
 

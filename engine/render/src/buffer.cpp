@@ -7,6 +7,9 @@
 #include <span>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/types.hpp"
+#include "engine/render/context.hpp"
+#include "engine/render/gl_handle.hpp"
 
 namespace engine::render {
 
@@ -40,7 +43,10 @@ Buffer create_buffer_with(BufferType type, BufferUsage usage, std::size_t size_b
     GLuint name = 0;
     glGenBuffers(1, &name);
     Buffer buffer{
-        .handle = GlHandle{GlObject::Buffer, name}, .type = type, .size_bytes = size_bytes};
+        .handle = GlHandle{GlObject::Buffer, name},
+        .type = type,
+        .size_bytes = size_bytes,
+    };
     bind_for_upload(buffer);
     // Allocates GPU memory and, when data is not null, copies it there.
     glBufferData(gl_target(type), gl_size(size_bytes), data, gl_usage(usage));
@@ -96,7 +102,7 @@ VertexArray create_vertex_array(Context& context, const Buffer& vertices, const 
             is_float ? GL_FALSE : GL_TRUE, static_cast<GLsizei>(stride),
             // An old OpenGL convention: with a buffer bound, this "pointer"
             // argument is really a byte offset into the buffer.
-            // NOLINTNEXTLINE(performance-no-int-to-ptr)
+            // NOLINTNEXTLINE(performance-no-int-to-ptr,cppcoreguidelines-pro-type-reinterpret-cast)
             reinterpret_cast<const void*>(static_cast<std::uintptr_t>(attribute.offset)));
     }
 

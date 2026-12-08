@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "engine/core/file.hpp"
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
 
 namespace engine::data {
 
@@ -32,7 +34,8 @@ core::Result<Image> decode_png(std::span<const u8> bytes, std::string_view sourc
         // stbi_failure_reason: a short description of the last failure, such as
         // "bad png sig" (not a PNG file) or "unknown image type".
         return core::Error{
-            std::format("{}: could not decode the image ({})", source_name, stbi_failure_reason())};
+            std::format("{}: could not decode the image ({})", source_name, stbi_failure_reason()),
+        };
     }
 
     const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *

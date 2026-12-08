@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "engine/core/log.hpp"
+#include "engine/core/result.hpp"
 
 namespace engine::platform {
 
@@ -39,7 +40,8 @@ core::Result<std::string> user_data_directory(std::string_view organization,
     char* path = SDL_GetPrefPath(organization_c.c_str(), application_c.c_str());
     if (path == nullptr) {
         return core::Error{
-            std::format("could not find or create the user data folder: {}", SDL_GetError())};
+            std::format("could not find or create the user data folder: {}", SDL_GetError()),
+        };
     }
     std::string result{path};
     SDL_free(path);

@@ -29,11 +29,11 @@ static_assert(sizeof(Mat4) == 16 * sizeof(f32), "Mat4 must be exactly 16 tightly
 
 // Element in the given column and row (both 0 to 3).
 [[nodiscard]] constexpr f32 at(const Mat4& m, std::size_t column, std::size_t row) {
-    return m.elements[column * 4 + row];
+    return m.elements[(column * 4) + row];
 }
 
 constexpr void set(Mat4& m, std::size_t column, std::size_t row, f32 value) {
-    m.elements[column * 4 + row] = value;
+    m.elements[(column * 4) + row] = value;
 }
 
 // The matrix that changes nothing: 1 on the diagonal, 0 elsewhere.
@@ -64,7 +64,8 @@ constexpr void set(Mat4& m, std::size_t column, std::size_t row, f32 value) {
 // Transforms v: the result is x * column0 + y * column1 + z * column2 + w * column3.
 [[nodiscard]] constexpr Vec4 operator*(const Mat4& m, Vec4 v) {
     const auto row = [&](std::size_t r) {
-        return at(m, 0, r) * v.x + at(m, 1, r) * v.y + at(m, 2, r) * v.z + at(m, 3, r) * v.w;
+        return (at(m, 0, r) * v.x) + (at(m, 1, r) * v.y) + (at(m, 2, r) * v.z) +
+               (at(m, 3, r) * v.w);
     };
     return Vec4{row(0), row(1), row(2), row(3)};
 }

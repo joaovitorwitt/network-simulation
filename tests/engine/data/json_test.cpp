@@ -1,11 +1,10 @@
 #include <engine/core/file.hpp>
 #include <engine/core/result.hpp>
+#include <engine/core/types.hpp>
 #include <engine/data/json.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <cmath>
-#include <cstddef>
 #include <filesystem>
 #include <limits>
 #include <string>

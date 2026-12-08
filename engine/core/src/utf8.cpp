@@ -1,6 +1,10 @@
 #include "engine/core/utf8.hpp"
 
+#include <cstddef>
+#include <string_view>
+
 #include "engine/core/assert.hpp"
+#include "engine/core/types.hpp"
 
 namespace engine::core {
 

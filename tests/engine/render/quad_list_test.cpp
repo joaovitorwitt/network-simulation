@@ -1,3 +1,4 @@
+#include <engine/core/types.hpp>
 #include <engine/math/vec2.hpp>
 #include <engine/render/quad_list.hpp>
 #include <engine/render/texture.hpp>

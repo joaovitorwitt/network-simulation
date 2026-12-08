@@ -3,11 +3,22 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <utility>
+#include <utility> // IWYU pragma: keep (std::move; MSVC's library also declares it elsewhere)
 #include <vector>
 
 #include "engine/core/assert.hpp"
+#include "engine/core/result.hpp"
+#include "engine/core/types.hpp"
+#include "engine/math/mat4.hpp"
+#include "engine/math/vec2.hpp"
+#include "engine/math/vec4.hpp"
+#include "engine/render/buffer.hpp"
+#include "engine/render/camera_2d.hpp"
+#include "engine/render/context.hpp"
 #include "engine/render/draw.hpp"
+#include "engine/render/quad_list.hpp"
+#include "engine/render/shader.hpp"
+#include "engine/render/texture.hpp"
 
 namespace engine::render {
 
@@ -43,20 +54,28 @@ void main() {
 }
 )";
 
-constexpr std::array<VertexAttribute, 3> Attributes = {{
-    {.location = 0,
-     .components = 2,
-     .type = AttributeType::Float,
-     .offset = offsetof(QuadVertex, position)},
-    {.location = 1,
-     .components = 2,
-     .type = AttributeType::Float,
-     .offset = offsetof(QuadVertex, uv)},
-    {.location = 2,
-     .components = 4,
-     .type = AttributeType::UnsignedByteNormalized,
-     .offset = offsetof(QuadVertex, color)},
-}};
+constexpr std::array<VertexAttribute, 3> Attributes = {
+    {
+        {
+            .location = 0,
+            .components = 2,
+            .type = AttributeType::Float,
+            .offset = offsetof(QuadVertex, position),
+        },
+        {
+            .location = 1,
+            .components = 2,
+            .type = AttributeType::Float,
+            .offset = offsetof(QuadVertex, uv),
+        },
+        {
+            .location = 2,
+            .components = 4,
+            .type = AttributeType::UnsignedByteNormalized,
+            .offset = offsetof(QuadVertex, color),
+        },
+    },
+};
 
 // The index buffer never changes: quad i uses vertices 4i to 4i+3 as the two
 // triangles (0, 1, 2) and (0, 2, 3).
@@ -83,11 +102,13 @@ void flush(Renderer2D& renderer) {
     for (const QuadBatch& batch : renderer.quads.batches) {
         ++renderer.draw_calls;
         draw_indexed(*renderer.context,
-                     {.shader = &renderer.shader,
-                      .vertex_array = &renderer.vertex_array,
-                      .index_count = batch.quad_count * static_cast<u32>(IndicesPerQuad),
-                      .first_index = batch.first_quad * static_cast<u32>(IndicesPerQuad),
-                      .texture = batch.texture != nullptr ? batch.texture : &renderer.white});
+                     {
+                         .shader = &renderer.shader,
+                         .vertex_array = &renderer.vertex_array,
+                         .index_count = batch.quad_count * static_cast<u32>(IndicesPerQuad),
+                         .first_index = batch.first_quad * static_cast<u32>(IndicesPerQuad),
+                         .texture = batch.texture != nullptr ? batch.texture : &renderer.white,
+                     });
     }
     clear(renderer.quads);
 }
@@ -102,6 +123,10 @@ core::Result<Renderer2D> create_renderer_2d(Context& context, const Renderer2DDe
         return shader.error();
     }
 
+    // Not const: they are moved into the Renderer2D below, and moving from a
+    // const object would copy (these types cannot be copied). clang-tidy does
+    // not see std::move as a change, so it suggests const.
+    // NOLINTBEGIN(misc-const-correctness)
     Buffer vertices = create_buffer(context, BufferType::Vertex, BufferUsage::Dynamic,
                                     static_cast<std::size_t>(desc.max_quads) * VerticesPerQuad *
                                         sizeof(QuadVertex));
@@ -113,6 +138,7 @@ core::Result<Renderer2D> create_renderer_2d(Context& context, const Renderer2DDe
 
     constexpr std::array<u8, 4> WhitePixel = {255, 255, 255, 255};
     Texture white = create_texture(context, {.width = 1, .height = 1, .rgba_pixels = WhitePixel});
+    // NOLINTEND(misc-const-correctness)
 
     set_uniform(shader.value(), "u_texture", 0);
 
@@ -124,7 +150,8 @@ core::Result<Renderer2D> create_renderer_2d(Context& context, const Renderer2DDe
         .indices = std::move(indices),
         .vertex_array = std::move(vertex_array),
         .white = std::move(white),
-        .quads = {},
+        // clang-tidy 23 reads the "," after an empty "{}" as a trailing comma inside it.
+        .quads = {}, // NOLINT(readability-trailing-comma)
         .projection = math::identity(),
         .draw_calls = 0,
         .quads_drawn = 0,

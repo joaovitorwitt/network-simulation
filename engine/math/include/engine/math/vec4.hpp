@@ -36,7 +36,7 @@ struct Vec4 {
 }
 
 [[nodiscard]] constexpr f32 dot(Vec4 a, Vec4 b) {
-    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z) + (a.w * b.w);
 }
 
 } // namespace engine::math

@@ -49,7 +49,7 @@ struct Vec2 {
 // Dot product: |a| * |b| * cos(angle between them).
 // Zero when the vectors are perpendicular.
 [[nodiscard]] constexpr f32 dot(Vec2 a, Vec2 b) {
-    return a.x * b.x + a.y * b.y;
+    return (a.x * b.x) + (a.y * b.y);
 }
 
 // Length (magnitude) of v.

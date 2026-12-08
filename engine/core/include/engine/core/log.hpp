@@ -79,7 +79,7 @@ struct LogFormat {
     // Implicit on purpose, so log_info("...") converts the string literal; the
     // NOLINT comment tells clang-tidy this is deliberate.
     template <typename String>
-    // NOLINTNEXTLINE(misc-explicit-constructor)
+    // NOLINTNEXTLINE(misc-explicit-constructor,cppcoreguidelines-explicit-constructor)
     consteval LogFormat(const String& format_text,
                         std::source_location call_site = std::source_location::current())
         : format(format_text), location(call_site) {}

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "engine/core/assert.hpp"
+#include "engine/render/context.hpp"
 
 namespace engine::render {
 
@@ -26,9 +27,10 @@ void draw_indexed(Context& context, const DrawDesc& desc) {
     // Indices are u32. As in glVertexAttribPointer, the last argument is a byte
     // offset into the bound index buffer, passed as a pointer.
     const std::uintptr_t offset_bytes = static_cast<std::uintptr_t>(desc.first_index) * 4U;
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(desc.index_count), GL_UNSIGNED_INT,
-                   // NOLINTNEXTLINE(performance-no-int-to-ptr)
-                   reinterpret_cast<const void*>(offset_bytes));
+    glDrawElements(
+        GL_TRIANGLES, static_cast<GLsizei>(desc.index_count), GL_UNSIGNED_INT,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr,cppcoreguidelines-pro-type-reinterpret-cast)
+        reinterpret_cast<const void*>(offset_bytes));
     glBindVertexArray(0);
 }
 
