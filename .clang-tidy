@@ -1,5 +1,23 @@
 ---
-# Broad families of checks, minus the ones that are noisy or purely stylistic.
+# One configuration for the whole repository: core/, engine/, apps/ and tests/
+# (tests/.clang-tidy relaxes a few checks for Catch2's macros).
+#
+# Broad families of checks, minus the ones that are noisy, purely stylistic, or
+# in conflict with our rules. Why each one is off:
+#   bugprone-easily-swappable-parameters: flags every f(float, float); too noisy for math.
+#   cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: protocol
+#     code is full of numbers defined by RFCs (port 53, EtherType 0x0800).
+#   cppcoreguidelines-pro-bounds-pointer-arithmetic: byte buffers need it.
+#   cppcoreguidelines-pro-bounds-avoid-unchecked-container-access and
+#     -constant-array-index: they want .at() or gsl::at(), which throw; we build
+#     without exceptions (ADR-0006) and check indices with NETSIM_ASSERT instead.
+#   cppcoreguidelines-pro-type-vararg: printf-style C functions are part of our
+#     C-like subset (ADR-0006).
+#   modernize-use-designated-initializers: Vec2{x, y} is clear enough; designated
+#     initializers stay allowed, just not required.
+#   modernize-use-trailing-return-type: "auto f() -> int" is not our style.
+#   portability-avoid-pragma-once: every compiler we target supports it.
+#   readability-uppercase-literal-suffix: 1.0f, not 1.0F, as usual in C and C++.
 Checks: >
   -*,
   bugprone-*,
@@ -11,10 +29,14 @@ Checks: >
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-type-vararg,
   misc-*,
   -misc-non-private-member-variables-in-classes,
   -misc-no-recursion,
   modernize-*,
+  -modernize-use-designated-initializers,
   -modernize-use-trailing-return-type,
   performance-*,
   portability-*,
@@ -22,15 +44,29 @@ Checks: >
   readability-*,
   -readability-magic-numbers,
   -readability-identifier-length,
-  -readability-function-cognitive-complexity
+  -readability-function-cognitive-complexity,
+  -readability-uppercase-literal-suffix
 
 # Only report diagnostics for our own headers, never for third-party code.
-HeaderFilterRegex: '(core|apps|tests)/.*'
+# [/\\]: a forward slash or a backslash (Windows paths).
+HeaderFilterRegex: '(core|engine|apps|tests)[/\\]'
 
 # Warnings stay warnings locally; CI decides whether to fail on them.
 WarningsAsErrors: ''
 
 CheckOptions:
+  # Check local variables, but not parameters. A parameter's constness is part of
+  # what a function promises; functions that change state inside a C library
+  # (SDL, OpenGL) take non-const references on purpose, even though C++ only sees
+  # a pointer being passed along.
+  - { key: misc-const-correctness.AnalyzeParameters, value: false }
+  # NETSIM_ASSERT and its switches must be macros: they use __FILE__/__LINE__ and
+  # disappear entirely in Release builds.
+  - { key: cppcoreguidelines-macro-usage.AllowedRegexp, value: '^NETSIM_' }
+  # Libraries whose documented entry point is one umbrella header: include that
+  # header, not the internal file that happens to declare a name. [/\\] matches
+  # both path separators (Windows paths use backslashes).
+  - { key: misc-include-cleaner.IgnoreHeaders, value: 'SDL3[/\\].*;glad[/\\].*;KHR[/\\].*;imgui.*;yyjson\.h;stb_.*' }
   # Naming convention: snake_case for almost everything, CamelCase for types.
   - { key: readability-identifier-naming.NamespaceCase,        value: lower_case }
   - { key: readability-identifier-naming.ClassCase,            value: CamelCase }
