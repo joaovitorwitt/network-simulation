@@ -48,7 +48,7 @@ What was copied, and where it lives:
 | `cmake/CarcosaCompileOptions.cmake`, `CarcosaAssets.cmake` | merged into `cmake/CompilerWarnings.cmake` and `cmake/Assets.cmake` |
 | `THIRD_PARTY_NOTICES.txt`, `tools/check-notices.cmake` | same paths |
 | `docs/decisions/0001`–`0015` | `docs/decisions/carcosa/`, unchanged, as the history of the engine's design |
-| `.clang-tidy` | `engine/.clang-tidy` and `tests/engine/.clang-tidy` |
+| `.clang-tidy` | at first `engine/.clang-tidy` and `tests/engine/.clang-tidy`; merged into the root configuration later (see below) |
 
 Not copied: the samples, the consumer test, the remaining tools, `assets/images` and
 `assets/levels`, carcosa's other docs, and `engine/core/version.*` (this project already
@@ -71,9 +71,13 @@ Conventions adopted together with the code:
 
 - The language subset and no exceptions: [0006](0006-cpp20-c-like-subset-without-exceptions.md).
 - Named constants are CamelCase in the whole repository, as in the engine.
-- The engine code is formatted with this repository's `.clang-format`. It keeps carcosa's
-  clang-tidy settings, under which it was written; the root settings enable more checks
-  and would report hundreds of style findings that deserve their own cleanup.
+- The engine code is formatted with this repository's `.clang-format`.
+- clang-tidy: the engine first kept carcosa's settings, under which it was written. Soon
+  after the copy, one root `.clang-tidy` replaced both configurations: it turns off the
+  checks that clash with our rules (`.at()` and `gsl::at()` need exceptions; `printf` is
+  part of the C-like subset) or are only taste (literal suffix case, mandatory designated
+  initializers), and the engine code was fixed to pass the rest. Each remaining exception
+  is a `NOLINT` with its reason next to it.
 
 Dependencies (amends [0002](0002-cpp20-cmake-toolchain.md)):
 

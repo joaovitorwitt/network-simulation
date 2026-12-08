@@ -75,10 +75,13 @@ VS Code, where CMake Tools loads that environment automatically.
   project / third-party / standard library.
 - `.clang-tidy` — bug-finding, modernization, performance and readability checks, minus
   the noisy ones; also enforces the naming convention. `tests/.clang-tidy` relaxes a few
-  checks that Catch2's macros trigger. `engine/.clang-tidy` and `tests/engine/.clang-tidy`
-  replace it for the engine code with the settings it was written under in carcosa
-  ([decisions/0005](decisions/0005-one-time-copy-of-the-carcosa-engine.md)); unifying the
-  two is future work.
+  checks that Catch2's macros trigger. One configuration covers the whole repository,
+  engine included; the comment at its top says why each disabled check is off. A
+  `NOLINT` is allowed only with the reason written next to it.
+  When using `clang-tidy --fix`, review the result and build both `debug` and `release`:
+  the fixes follow the configuration they were computed in (`build/release` turns
+  assertions off, so includes used only by assertion code look unused), and
+  `readability-trailing-comma` in LLVM 23 misreads `.field = {},` and can break the code.
 - `.clangd` — removes sanitizer flags from what clangd sees. On Windows, clang rejects
   ASan combined with the MSVC debug runtime, which would show a false error in every file.
   To run clang-tidy from the terminal, point it at the release build:
