@@ -16,10 +16,12 @@ the main differentiator: behavior must match what Wireshark would show.**
 - The user is a CS student (4th semester), comfortable with Python and C, a **beginner in
   modern C++ and graphics programming**. Explain what is being done and why; don't just
   hand over code.
-- Show a plan and wait for approval before larger changes. Point out decisions that look
-  bad and explain why.
+- For larger changes, write the plan in the issue or the pull request and go ahead: no
+  need to wait for approval. The user supervises, often from a phone, and reviews pull
+  requests when he wants to. Point out decisions that look bad and explain why.
 - Small commits with clear messages (Conventional Commits style: `feat(core): ...`).
-  **Ask before pushing.**
+  Push and merge without asking once CI passes; never force-push `main`. Commit messages
+  and PR descriptions never include a `Co-Authored-By` trailer or any AI attribution.
 
 ## Architecture (current direction — see docs/decisions/)
 
