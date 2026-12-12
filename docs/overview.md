@@ -56,5 +56,6 @@ the engine or the presentation layer. See [decisions/0001](decisions/0001-separa
 ## Status
 
 Early phase: repository, toolchain and engine foundation in place; simulation and design
-tool not started. The structure and
-plans described in these docs are the current direction and are expected to evolve.
+tool not started. The scope and order of work for version 1 are in the
+[roadmap](roadmap.md). The structure and plans described in these docs are the current
+direction and are expected to evolve.

@@ -1,0 +1,36 @@
+# 0012. Linux is the reference where RFCs leave a choice
+
+- Status: Accepted
+- Date: 2026-12-12
+
+## Context
+
+RFCs leave many details open: the starting TTL, how much data a ping carries, what happens to a
+packet that waits for ARP. Real systems differ, and "what Wireshark would show" needs one answer.
+Windows and Cisco devices were considered. Windows is familiar to many students, and Cisco suits
+certification, but neither can be inspected or captured automatically in CI as Linux can.
+
+## Decision
+
+Hosts and routers follow the RFCs, and follow **Linux** where the RFCs leave a choice:
+
+- Starting TTL 64.
+- `ping` sends 56 data bytes, one request per second.
+- Packets waiting for an address resolution are queued, not dropped. RFC 1122 section 2.3.2.2
+  says hosts SHOULD keep at least the latest one.
+- An address is asked for three times, one second apart, before giving up.
+
+**Deliberate simplifications** in version 1, to be shown in the user guide:
+
+- ARP entries expire after a fixed 60 seconds. Linux instead tracks whether a neighbor is
+  reachable and re-checks it with unicast requests, so a real capture shows ARP requests a few
+  seconds after a ping that ours does not.
+- The IP identification field is a counter per device. Linux chooses it differently.
+
+New differences found by comparing captures are either fixed or added to this list.
+
+## Consequences
+
+- Students on Windows will see small differences from their own machine (32 data bytes, TTL 128).
+- The first ping to a new address is slow instead of lost, unlike on many Cisco routers.
+- The behavior can later become a per-device profile; version 1 has one.

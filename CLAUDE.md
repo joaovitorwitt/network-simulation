@@ -9,6 +9,8 @@ simulation follows Kurose and Ross, *Computer Networking: A Top-Down Approach*, 
 sources. It may have game-like elements, but it is **not a game**. **Protocol realism is
 the main differentiator: behavior must match what Wireshark would show.**
 
+Version 1's scope, what is out, and its milestones: `docs/roadmap.md`.
+
 ## Working with the user
 
 - Talk to the user in **Portuguese**. Everything in the repository is in **English**:
@@ -38,8 +40,9 @@ something doesn't fit.
    stb_image). Copied **once** from carcosa v0.1.0 and owned here (docs/decisions/0005);
    carcosa is not a dependency, never add one back. Its design history is in
    `docs/decisions/carcosa/` (comments cite "carcosa ADR-NNNN").
-3. **Design tool** (future app): editor, inspectors, diagrams, on the engine and the core.
-   Must also build for WebAssembly (Emscripten).
+3. **Design tool** (future, `apps/designer/`): editor, inspectors, diagrams, on the engine and
+   the core. Design documents and their JSON go in `design/` (docs/decisions/0010). The web
+   build comes after version 1 (docs/decisions/0013); keep the code portable to it.
 
 The core **never** depends on the engine or the presentation layer.
 
