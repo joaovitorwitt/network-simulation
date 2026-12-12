@@ -73,7 +73,8 @@ here; see [docs/decisions/0005](docs/decisions/0005-one-time-copy-of-the-carcosa
 
 ## License
 
-Private repository. All rights reserved; no open source license for now.
+The source is public to read, but this is not open source: all rights reserved, no license is
+granted for now.
 
 Third-party code and fonts keep their own licenses, collected in
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which ships with the program.
