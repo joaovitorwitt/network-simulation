@@ -48,6 +48,6 @@ shared, into a horror game. The two projects must be independent of each other.
 - Teaching material follows the layers of Kurose and Ross, top-down: application,
   transport, network, link. The order in which protocols are implemented can follow the
   same outline or start from the link layer, whichever makes the simulator testable
-  sooner; that choice is left to a later decision.
+  sooner; [0007](0007-build-protocols-from-the-link-layer-up.md) chose the link layer.
 - Game-like elements, if any are added, live in the presentation layer or in scenario
   files, never as special cases inside the protocol code.
