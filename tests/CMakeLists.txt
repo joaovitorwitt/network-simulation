@@ -1,7 +1,8 @@
-# Three Catch2 test executables, all run by CTest:
-#   netsim_tests  the simulation core (core/)
-#   design_tests  the design document (design/)
-#   engine_tests  the engine modules (engine/), copied from carcosa v0.1.0 (ADR-0005)
+# Four Catch2 test executables, all run by CTest:
+#   netsim_tests    the simulation core (core/)
+#   design_tests    the design document (design/)
+#   designer_tests  the editor's pure parts (apps/designer/)
+#   engine_tests    the engine modules (engine/), copied from carcosa v0.1.0 (ADR-0005)
 
 # Catch2 is declared (pinned by URL and SHA256) in cmake/Dependencies.cmake.
 FetchContent_MakeAvailable(Catch2)
@@ -50,6 +51,18 @@ if(EMSCRIPTEN)
     target_link_options(design_tests PRIVATE -sNODERAWFS=1)
 endif()
 catch_discover_tests(design_tests)
+
+# --- designer_tests ----------------------------------------------------------
+# The editor's pure parts (apps/designer/, designer_logic): geometry and hit
+# testing, no window. Exists only when the editor is built.
+if(TARGET designer_logic)
+    add_executable(designer_tests
+        designer/canvas_view_test.cpp
+    )
+    target_link_libraries(designer_tests PRIVATE designer_logic Catch2::Catch2WithMain)
+    netsim_set_test_options(designer_tests)
+    catch_discover_tests(designer_tests)
+endif()
 
 # --- engine_tests ------------------------------------------------------------
 # Off in the emscripten preset: the WebAssembly build checks the core only.

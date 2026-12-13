@@ -10,6 +10,8 @@
 
 #include <imgui_internal.h>
 
+#include "canvas_panel.hpp"
+
 namespace netsim::designer {
 
 namespace {
@@ -22,6 +24,9 @@ constexpr const char* FramesPanel = "Frames";
 
 // Behind the panels; only visible if every panel is undocked and moved away.
 constexpr engine::math::Vec4 BackgroundColor{0.10f, 0.10f, 0.12f, 1.0f};
+
+// Errors in the status bar.
+constexpr ImVec4 ErrorTextColor{1.0f, 0.45f, 0.40f, 1.0f};
 
 // Share of the dock space each side panel takes when the layout is built.
 constexpr float PropertiesWidthRatio = 0.25f;
@@ -80,7 +85,7 @@ void draw_menu_bar(App& app) {
 
 // A one-line bar along the bottom edge of the window. A "side bar" reserves
 // that strip, so the dock space below does not cover it.
-void draw_status_bar(ImGuiViewport& viewport) {
+void draw_status_bar(ImGuiViewport& viewport, const StatusMessage& status) {
     // ImGui's flags are plain int enums, combined with |: that is its API.
     // NOLINTBEGIN(bugprone-signed-bitwise)
     const ImGuiWindowFlags flags =
@@ -92,7 +97,11 @@ void draw_status_bar(ImGuiViewport& viewport) {
     if (ImGui::BeginViewportSideBar("##StatusBar", &viewport, ImGuiDir_Down,
                                     ImGui::GetFrameHeight(), flags) &&
         ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("Ready");
+        if (status.is_error) {
+            ImGui::TextColored(ErrorTextColor, "%s", status.text.c_str());
+        } else {
+            ImGui::TextUnformatted(status.text.c_str());
+        }
         ImGui::EndMenuBar();
     }
     // Unlike most ImGui pairs, End() is called whatever Begin returned.
@@ -115,7 +124,7 @@ void draw_interface(App& app) {
     // The bars come first: they shrink the viewport's work area, and the dock
     // space fills what is left.
     draw_menu_bar(app);
-    draw_status_bar(viewport);
+    draw_status_bar(viewport, app.status);
 
     const ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
     if (!app.layout_built) {
@@ -124,7 +133,8 @@ void draw_interface(App& app) {
     }
     ImGui::DockSpaceOverViewport(dockspace_id, &viewport);
 
-    draw_panel(DiagramPanel, "The network diagram will be drawn here.");
+    draw_canvas_panel(DiagramPanel, app.document, app.canvas,
+                      !engine::debug_ui::wants_keyboard(*app.ui), app.status);
     draw_panel(PropertiesPanel, "The selected device's settings will appear here.");
     draw_panel(FramesPanel, "Frames sent during a run will be listed here.");
 }

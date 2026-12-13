@@ -1,0 +1,146 @@
+#include <engine/math/vec2.hpp>
+#include <engine/render/camera_2d.hpp>
+#include <netsim/design/document.hpp>
+#include <netsim/network_config.hpp>
+#include <netsim/result.hpp>
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <array>
+
+#include "canvas_view.hpp"
+
+using Catch::Matchers::WithinAbs;
+using engine::math::Vec2;
+using engine::render::Camera2D;
+using netsim::DeviceId;
+using netsim::LinkId;
+using netsim::designer::Item;
+using netsim::designer::ItemKind;
+namespace design = netsim::design;
+namespace designer = netsim::designer;
+
+// Most values below are exact in floating point (small integers, halves), so
+// == is safe; computed ones use WithinAbs.
+
+namespace {
+
+// The link tolerance the tests use: 6 world units, like the panel at zoom 1.
+constexpr float Tolerance = 6.0f;
+
+} // namespace
+
+TEST_CASE("a host contains the points inside it and on its edge", "[designer][canvas]") {
+    const Vec2 center{100.0f, 50.0f};
+    const float half_width = designer::HostWidth / 2.0f;
+    const float half_height = designer::HostHeight / 2.0f;
+
+    CHECK(designer::host_contains(center, center));
+    CHECK(designer::host_contains(center, {100.0f + half_width, 50.0f}));
+    CHECK(designer::host_contains(center, {100.0f - half_width, 50.0f - half_height}));
+    CHECK_FALSE(designer::host_contains(center, {100.0f + half_width + 1.0f, 50.0f}));
+    CHECK_FALSE(designer::host_contains(center, {100.0f, 50.0f + half_height + 1.0f}));
+}
+
+TEST_CASE("hit testing finds a device: inside, on the edge, not outside", "[designer][canvas]") {
+    design::Document doc;
+    const DeviceId pc = design::add_host(doc, {0.0f, 0.0f});
+
+    CHECK(designer::hit_test(doc, {0.0f, 0.0f}, Tolerance) == designer::device_item(pc));
+    CHECK(designer::hit_test(doc, {designer::HostWidth / 2.0f, 0.0f}, Tolerance) ==
+          designer::device_item(pc));
+    CHECK(designer::hit_test(doc, {designer::HostWidth, 0.0f}, Tolerance) == Item{});
+    CHECK(designer::hit_test(doc, {0.0f, -designer::HostHeight}, Tolerance) == Item{});
+}
+
+TEST_CASE("overlapping devices: the one drawn last is hit", "[designer][canvas]") {
+    design::Document doc;
+    const DeviceId below = design::add_host(doc, {0.0f, 0.0f});
+    const DeviceId above = design::add_host(doc, {20.0f, 0.0f});
+
+    // Both contain x = 10; devices are drawn in order, so `above` is on top.
+    CHECK(designer::hit_test(doc, {10.0f, 0.0f}, Tolerance) == designer::device_item(above));
+    // Only `below` contains x = -40.
+    CHECK(designer::hit_test(doc, {-40.0f, 0.0f}, Tolerance) == designer::device_item(below));
+}
+
+TEST_CASE("hit testing finds a link near the line, not far from it", "[designer][canvas]") {
+    design::Document doc;
+    const DeviceId pc1 = design::add_host(doc, {0.0f, 0.0f});
+    const DeviceId pc2 = design::add_host(doc, {400.0f, 0.0f});
+    const netsim::Result<LinkId> link = design::connect(doc, pc1, pc2);
+    REQUIRE(link);
+
+    CHECK(designer::hit_test(doc, {200.0f, 3.0f}, Tolerance) == designer::link_item(link.value()));
+    CHECK(designer::hit_test(doc, {200.0f, 30.0f}, Tolerance) == Item{});
+    // Past the end of the line, beyond the device, nothing.
+    CHECK(designer::hit_test(doc, {500.0f, 0.0f}, Tolerance) == Item{});
+    // A device is on top of the link's end.
+    CHECK(designer::hit_test(doc, {10.0f, 0.0f}, Tolerance) == designer::device_item(pc1));
+}
+
+TEST_CASE("distance from a point to a segment", "[designer][canvas]") {
+    const Vec2 a{0.0f, 0.0f};
+    const Vec2 b{10.0f, 0.0f};
+
+    // Beside the segment: the perpendicular distance.
+    CHECK_THAT(designer::distance_to_segment({5.0f, 3.0f}, a, b), WithinAbs(3.0, 1e-5));
+    // Beyond an end: the distance to that end (a 3-4-5 triangle).
+    CHECK_THAT(designer::distance_to_segment({-3.0f, 4.0f}, a, b), WithinAbs(5.0, 1e-5));
+    CHECK_THAT(designer::distance_to_segment({13.0f, -4.0f}, a, b), WithinAbs(5.0, 1e-5));
+    // On the segment.
+    CHECK_THAT(designer::distance_to_segment({7.0f, 0.0f}, a, b), WithinAbs(0.0, 1e-5));
+}
+
+TEST_CASE("a zero-length segment does not divide by zero", "[designer][canvas]") {
+    const Vec2 a{2.0f, 2.0f};
+
+    CHECK_THAT(designer::distance_to_segment({5.0f, 6.0f}, a, a), WithinAbs(5.0, 1e-5));
+    CHECK_THAT(designer::distance_to_segment(a, a, a), WithinAbs(0.0, 1e-5));
+}
+
+TEST_CASE("zooming at a point keeps that world point under it", "[designer][canvas]") {
+    const Camera2D start{.position = {-120.0f, 35.0f}, .zoom = 1.0f};
+    const std::array<Vec2, 3> points{{{0.0f, 0.0f}, {317.0f, 211.0f}, {800.0f, 600.0f}}};
+    const std::array<float, 6> zooms{0.25f, 0.5f, 1.0f, 1.15f, 2.0f, 4.0f};
+
+    for (const Vec2 point : points) {
+        for (const float zoom : zooms) {
+            INFO("view point (" << point.x << ", " << point.y << "), zoom " << zoom);
+            // From the start camera, then once more from an already zoomed one.
+            const Camera2D once = designer::zoom_at(start, point, zoom);
+            const Camera2D twice = designer::zoom_at(once, point, zoom * 0.5f);
+            const Vec2 before = engine::render::screen_to_world(start, point);
+            const Vec2 after_once = engine::render::screen_to_world(once, point);
+            const Vec2 after_twice = engine::render::screen_to_world(twice, point);
+
+            CHECK(once.zoom == zoom);
+            CHECK_THAT(after_once.x, WithinAbs(static_cast<double>(before.x), 1e-3));
+            CHECK_THAT(after_once.y, WithinAbs(static_cast<double>(before.y), 1e-3));
+            CHECK_THAT(after_twice.x, WithinAbs(static_cast<double>(before.x), 1e-3));
+            CHECK_THAT(after_twice.y, WithinAbs(static_cast<double>(before.y), 1e-3));
+        }
+    }
+}
+
+TEST_CASE("the zoom stays between a quarter and four times", "[designer][canvas]") {
+    const Camera2D camera{};
+
+    CHECK(designer::zoom_at(camera, {10.0f, 10.0f}, 10.0f).zoom == designer::MaxZoom);
+    CHECK(designer::zoom_at(camera, {10.0f, 10.0f}, 0.01f).zoom == designer::MinZoom);
+}
+
+TEST_CASE("points snap to the nearest grid point", "[designer][canvas]") {
+    CHECK(designer::snap_to_grid({29.0f, -11.0f}, 20.0f) == Vec2{20.0f, -20.0f});
+    CHECK(designer::snap_to_grid({31.0f, 9.0f}, 20.0f) == Vec2{40.0f, 0.0f});
+    CHECK(designer::snap_to_grid({40.0f, -60.0f}, 20.0f) == Vec2{40.0f, -60.0f});
+}
+
+TEST_CASE("an empty document hits nothing", "[designer][canvas]") {
+    const design::Document doc;
+
+    CHECK(designer::hit_test(doc, {0.0f, 0.0f}, Tolerance).kind == ItemKind::None);
+}

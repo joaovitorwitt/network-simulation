@@ -12,6 +12,9 @@
 #include <engine/platform/platform.hpp>
 #include <engine/platform/window.hpp>
 #include <engine/render/context.hpp>
+#include <netsim/design/document.hpp>
+
+#include "canvas_panel.hpp"
 
 namespace netsim::designer {
 
@@ -28,6 +31,12 @@ struct App {
     // False until the panels have been put in their default places. Set back to
     // false by View > Reset layout.
     bool layout_built = false;
+
+    // The design being edited, and the Diagram panel's view of it.
+    design::Document document{};
+    CanvasState canvas{};
+    // The status bar's text: what the last action did, or why it failed.
+    StatusMessage status{};
 };
 
 // Reads input, builds the interface and shows one frame.
