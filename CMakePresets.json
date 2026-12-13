@@ -49,7 +49,7 @@
     {
       "name": "emscripten",
       "displayName": "WebAssembly (core tests)",
-      "description": "Cross-compiles the core and netsim_tests to WebAssembly; ctest runs them in Node.js. No engine, no apps.",
+      "description": "Cross-compiles the core, the design library and their tests to WebAssembly; ctest runs them in Node.js. No engine, no apps.",
       "inherits": "base",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": {
@@ -71,8 +71,8 @@
     {
       "name": "emscripten",
       "configurePreset": "emscripten",
-      "$comment": "Only the test program and what it links: the engine is out of scope here.",
-      "targets": ["netsim_tests"]
+      "$comment": "Only the test programs and what they link: the engine is out of scope here.",
+      "targets": ["netsim_tests", "design_tests"]
     }
   ],
   "testPresets": [

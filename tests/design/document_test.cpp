@@ -155,9 +155,9 @@ TEST_CASE("ids are never reused, but names are", "[design]") {
 
 TEST_CASE("a new host takes the first free name", "[design]") {
     Document doc;
-    add_host(doc, {});                            // PC-1
-    const DeviceId pc2 = add_host(doc, {});       // PC-2
-    add_host(doc, {});                            // PC-3
+    add_host(doc, {});                      // PC-1
+    const DeviceId pc2 = add_host(doc, {}); // PC-2
+    add_host(doc, {});                      // PC-3
     REQUIRE(remove_device(doc, pc2));
 
     CHECK(device(doc, add_host(doc, {})).name == "PC-2");

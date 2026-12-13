@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace netsim::design {
 
@@ -50,8 +51,7 @@ std::string first_free_host_name(const Document& doc) {
 }
 
 // The index of the device's first interface with no link, if any.
-std::optional<std::uint32_t> first_free_interface(const Document& doc,
-                                                  const DeviceConfig& device) {
+std::optional<std::uint32_t> first_free_interface(const Document& doc, const DeviceConfig& device) {
     const auto count = static_cast<std::uint32_t>(device.interfaces.size());
     for (std::uint32_t index = 0; index < count; ++index) {
         if (link_at(doc, device.id, index) == nullptr) {
