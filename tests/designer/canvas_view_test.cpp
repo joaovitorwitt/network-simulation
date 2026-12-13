@@ -118,10 +118,10 @@ TEST_CASE("zooming at a point keeps that world point under it", "[designer][canv
             const Vec2 after_twice = engine::render::screen_to_world(twice, point);
 
             CHECK(once.zoom == zoom);
-            CHECK_THAT(after_once.x, WithinAbs(before.x, 1e-3));
-            CHECK_THAT(after_once.y, WithinAbs(before.y, 1e-3));
-            CHECK_THAT(after_twice.x, WithinAbs(before.x, 1e-3));
-            CHECK_THAT(after_twice.y, WithinAbs(before.y, 1e-3));
+            CHECK_THAT(after_once.x, WithinAbs(static_cast<double>(before.x), 1e-3));
+            CHECK_THAT(after_once.y, WithinAbs(static_cast<double>(before.y), 1e-3));
+            CHECK_THAT(after_twice.x, WithinAbs(static_cast<double>(before.x), 1e-3));
+            CHECK_THAT(after_twice.y, WithinAbs(static_cast<double>(before.y), 1e-3));
         }
     }
 }
