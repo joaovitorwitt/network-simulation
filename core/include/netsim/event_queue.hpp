@@ -115,6 +115,17 @@ template <typename Payload>
     return queue.now;
 }
 
+// Moves the current time forward to `time` without popping an event, as when a
+// simulation is advanced to a moment where nothing happens. Moving past a
+// waiting event, or back in time, is a bug.
+template <typename Payload>
+void advance_to(EventQueue<Payload>& queue, SimTime time) {
+    NETSIM_CORE_ASSERT(time >= queue.now, "advance_to cannot go back in time");
+    NETSIM_CORE_ASSERT(queue.events.empty() || queue.events.front().time >= time,
+                       "advance_to would skip a waiting event");
+    queue.now = time;
+}
+
 // How many events are waiting.
 template <typename Payload>
 [[nodiscard]] std::size_t pending_count(const EventQueue<Payload>& queue) {
