@@ -20,7 +20,7 @@ Contents:
   - SDL3: HIDAPI (game controller support, bundled in SDL3)
   - SDL3: yuv2rgb (video format conversion, bundled in SDL3)
   - SDL3: math functions from FreeBSD libm (bundled in SDL3)
-  - Dear ImGui 1.93.1 (debug UI)
+  - Dear ImGui 1.93.1, docking branch (editor interface, debug UI)
   - yyjson 0.13.0 (JSON)
   - stb_truetype 1.28 and stb_image 2.34 (fonts, PNG images)
   - glad 2.0.8 generated OpenGL loader: khrplatform.h
@@ -133,7 +133,7 @@ software is freely granted, provided that this notice
 is preserved.
 
 ================================================================================
-Dear ImGui 1.93.1 (debug UI)
+Dear ImGui 1.93.1, docking branch (editor interface, debug UI)
 [id: imgui]
 License: MIT License
 ================================================================================

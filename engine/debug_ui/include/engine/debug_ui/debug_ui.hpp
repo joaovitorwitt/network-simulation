@@ -47,6 +47,10 @@ struct DebugUiDesc {
     // A TrueType font for the UI. Empty: ImGui's small built-in pixel font.
     std::string font_path;
     f32 font_size = 16.0f;
+    // Let ImGui windows dock into each other and into a dock space
+    // (ImGui::DockSpaceOverViewport), like the panels of an IDE (ADR-0011).
+    // Separate operating system windows (multi-viewport) stay off.
+    bool docking = false;
 };
 
 // Owns the debug UI. Move-only.

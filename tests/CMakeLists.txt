@@ -112,3 +112,10 @@ if(NETSIM_BUILD_ENGINE_TESTS)
     # PRE_TEST: the list of tests is read when ctest runs, not right after linking.
     catch_discover_tests(engine_tests DISCOVERY_MODE PRE_TEST)
 endif()
+
+# --- netsim-designer smoke test ----------------------------------------------
+# Starts the editor without a screen and checks that it exits cleanly: proves
+# that the program links and starts on every CI machine (no GPU there).
+if(TARGET netsim_designer)
+    add_test(NAME designer_smoke_test COMMAND netsim_designer --smoke-test)
+endif()

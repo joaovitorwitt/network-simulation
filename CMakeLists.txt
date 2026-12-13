@@ -85,6 +85,10 @@ add_subdirectory(engine)
 
 if(NETSIM_BUILD_APPS)
     add_subdirectory(apps/cli)
+    # The editor draws its whole interface with Dear ImGui.
+    if(NETSIM_BUILD_DEBUG_UI)
+        add_subdirectory(apps/designer)
+    endif()
 endif()
 
 if(NETSIM_BUILD_TESTS)

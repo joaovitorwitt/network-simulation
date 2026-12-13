@@ -12,6 +12,15 @@
       "console": "integratedTerminal"
     },
     {
+      "name": "Debug designer (Windows/MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/bin/netsim-designer.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Debug tests (Windows/MSVC)",
       "type": "cppvsdbg",
       "request": "launch",

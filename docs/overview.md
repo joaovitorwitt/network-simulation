@@ -19,7 +19,7 @@ on a real one.
 
 ```
               ┌──────────────────────────────┐
-              │  Design tool (future app)    │
+              │  apps/designer (design tool) │
               └──────┬───────────────┬───────┘
                      │ depends on    │
                      ▼               │
@@ -34,7 +34,8 @@ on a real one.
 └──────────────┘  └──────────────┘  │  render (OpenGL 3.3),        │
                          ▲          │  debug_ui (Dear ImGui), data │
                          │          └──────────────────────────────┘
-        tests/ (Catch2): netsim_tests, design_tests, engine_tests
+        tests/ (Catch2): netsim_tests, design_tests, engine_tests,
+                         and a smoke test of netsim-designer
 ```
 
 - **core** — the simulation itself, as a C++20 static library with no graphics or
@@ -58,9 +59,14 @@ on a real one.
   a static library `engine::<module>`; their design is explained in
   [decisions/carcosa/](decisions/carcosa/).
 - **tests** — Catch2 unit tests: `netsim_tests` for the core, `design_tests` for the
-  design document, `engine_tests` for the engine (headless: CI has no GPU).
-- **Design tool** (not started) — the application: editor, inspectors and diagrams,
-  built on the engine and the core, for desktop and for the browser via Emscripten.
+  design document, `engine_tests` for the engine (headless: CI has no GPU), and a
+  CTest smoke test that starts `netsim-designer --smoke-test`.
+- **apps/designer** (`netsim-designer`) — the design tool: editor, inspectors and
+  diagrams, built on the engine and the core, for desktop and later for the browser via
+  Emscripten ([decisions/0011](decisions/0011-editor-interface-with-dear-imgui.md),
+  [decisions/0013](decisions/0013-web-editor-after-version-1.md)). Today it opens a window
+  with a menu bar, a status bar and three empty panels (Diagram, Properties, Frames)
+  docked like an IDE; `--smoke-test` starts it without a screen, for CI.
 
 The dependency direction is one-way: nothing in `core/` may include or link anything from
 the engine or the presentation layer. See [decisions/0001](decisions/0001-separate-core-from-presentation.md).
@@ -69,6 +75,6 @@ the engine or the presentation layer. See [decisions/0001](decisions/0001-separa
 
 Early phase: repository, toolchain and engine foundation in place; the core carries
 Ethernet frames across links, and the design document can be edited from code; the
-design tool itself is not started. The scope and order of work for version 1 are in the
-[roadmap](roadmap.md). The structure and plans described in these docs are the current
-direction and are expected to evolve.
+design tool opens its window, with empty panels. The scope and order of work for version 1
+are in the [roadmap](roadmap.md). The structure and plans described in these docs are the
+current direction and are expected to evolve.

@@ -62,6 +62,11 @@ core::Result<DebugUi> init_debug_ui(platform::Platform& platform, platform::Wind
     // ImGui normally saves window positions to imgui.ini in the working
     // directory; that would scatter files wherever the program was started.
     io.IniFilename = nullptr;
+    if (desc.docking) {
+        // ImGui's flags are plain int enums, combined with |: that is its API.
+        // NOLINTNEXTLINE(bugprone-signed-bitwise)
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    }
     ImGui::StyleColorsDark();
 
     if ((!desc.font_path.empty()) &&
