@@ -109,3 +109,85 @@ is downloaded until a `CMakeLists.txt` calls `FetchContent_MakeAvailable(<name>)
 engine modules that need downloads can be turned off (`NETSIM_BUILD_PLATFORM`,
 `NETSIM_BUILD_RENDER`, `NETSIM_BUILD_DEBUG_UI`, `NETSIM_BUILD_DATA`). The file's header
 explains how to update a dependency.
+
+## Windows with WSL2
+
+Windows Smart App Control can block freshly built executables. WSL2 runs the Linux build,
+including its windows, without turning that protection off.
+
+### Install
+
+1. In an administrator PowerShell, run `wsl --install --no-distribution` and restart the PC.
+2. **Before installing the distribution**, create `%UserProfile%\.wslconfig`. The disk size
+   only applies to distributions created afterwards; the default is 1 TB.
+
+   ```ini
+   [wsl2]
+   defaultVhdSize=40GB
+   memory=8GB
+   ```
+
+3. Run `wsl --install -d Ubuntu-24.04` and create the Linux user.
+4. Inside Ubuntu, install the packages:
+
+   ```sh
+   sudo apt-get update
+   sudo apt-get install -y ca-certificates gpg wget git build-essential clang clangd \
+     clang-format clang-tidy ninja-build mesa-utils
+   ```
+
+   then the SDL3 list from the [README](../README.md#requirements).
+
+5. Ubuntu 24.04 ships a CMake older than 3.31, so install it from Kitware's apt repository:
+
+   ```sh
+   wget -qO- https://apt.kitware.com/keys/kitware-archive-latest.asc | gpg --dearmor |
+     sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+   echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' |
+     sudo tee /etc/apt/sources.list.d/kitware.list
+   sudo apt-get update && sudo apt-get install -y cmake
+   ```
+
+6. Clone into the Linux home folder, not `/mnt/c`, which is much slower, and build with the
+   commands from the README (`cmake --preset debug`, then build and `ctest`).
+
+In VS Code, use the WSL extension to open the Linux folder, and install clangd and CMake
+Tools on the WSL side.
+
+### Check
+
+- `df -h /` shows the 40 GB limit.
+- `glxinfo -B` reports OpenGL 3.3 or newer. It may render on the CPU (`llvmpipe`);
+  `GALLIUM_DRIVER=d3d12 glxinfo -B` shows whether the graphics card is usable.
+
+### Disk space and memory
+
+The memory of the WSL2 virtual machine is limited by `memory` above; `wsl --shutdown`
+releases it at once.
+
+The disk file (`ext4.vhdx`) grows but does not shrink when files are deleted. `rm -rf build`
+frees space inside Linux; to give it back to Windows, compact the file. Do not turn on sparse
+disks, which are experimental.
+
+1. Back up first: `wsl --shutdown`, then `wsl --export Ubuntu-24.04 D:\backup\ubuntu.tar`
+   (any folder with enough space).
+2. Inside Ubuntu, run `sudo fstrim -av`, then `wsl --shutdown` from PowerShell.
+3. Find the disk file:
+
+   ```powershell
+   (Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Where-Object { $_.GetValue("DistributionName") -eq 'Ubuntu-24.04' }).GetValue("BasePath") + "\ext4.vhdx"
+   ```
+
+4. In an administrator terminal, run `diskpart` and enter, with that path:
+
+   ```text
+   select vdisk file="C:\path\to\ext4.vhdx"
+   attach vdisk readonly
+   compact vdisk
+   detach vdisk
+   ```
+
+The compaction steps have not been tried on this project's setup yet. See Microsoft's
+[disk space](https://learn.microsoft.com/en-us/windows/wsl/disk-space) and
+[diskpart compact vdisk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/compact-vdisk)
+pages.
