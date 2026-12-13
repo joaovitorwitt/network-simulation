@@ -9,8 +9,8 @@ feature: what happens on a simulated wire should match what you would see in Wir
 
 This repository currently contains the **core** simulation library (pure C++20, no
 graphics), the **engine** the graphical tool will be built on (SDL3, OpenGL 3.3, Dear
-ImGui, yyjson, stb), a small command-line app and the test suites. See [docs/](docs/README.md) for
-how the project is organized and why.
+ImGui, yyjson, stb), a small command-line app, the first window of the design tool and the
+test suites. See [docs/](docs/README.md) for how the project is organized and why.
 
 ## Requirements
 
@@ -48,7 +48,8 @@ cmake --preset debug          # configure into build/debug
 cmake --build --preset debug  # compile
 ctest --preset debug          # run the tests
 
-./build/debug/bin/netsim      # run the CLI (netsim.exe on Windows)
+./build/debug/bin/netsim           # run the CLI (netsim.exe on Windows)
+./build/debug/bin/netsim-designer  # open the design tool
 ```
 
 | Preset | What it is |
@@ -61,15 +62,17 @@ ctest --preset debug          # run the tests
 ## Repository layout
 
 ```
-core/         netsim_core: the simulation (public headers in include/netsim/)
-engine/       engine::<module> libraries: core, math, platform, render, debug_ui, data
-apps/cli/     netsim command-line app
-tests/        Catch2 tests (netsim_tests, and engine_tests in tests/engine/)
-third_party/  vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
-assets/       files shipped next to the executables (fonts)
-cmake/        CMake helpers: warnings, sanitizers, dependencies, assets
-tools/        scripts run by CI (third-party notices check)
-docs/         project documentation and architecture decision records
+core/           netsim_core: the simulation (public headers in include/netsim/)
+design/         netsim_design: the design document and the operations that edit it
+engine/         engine::<module> libraries: core, math, platform, render, debug_ui, data
+apps/cli/       netsim command-line app
+apps/designer/  netsim-designer: the graphical design tool (Dear ImGui, docked panels)
+tests/          Catch2 tests (netsim_tests, design_tests, engine_tests) and smoke tests
+third_party/    vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
+assets/         files shipped next to the executables (fonts)
+cmake/          CMake helpers: warnings, sanitizers, dependencies, assets
+tools/          scripts run by CI (third-party notices check)
+docs/           project documentation and architecture decision records
 ```
 
 The engine was copied once from the owner's carcosa project (v0.1.0) and is maintained
