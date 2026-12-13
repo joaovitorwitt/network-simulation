@@ -16,6 +16,8 @@ include(Catch)
 # --- netsim_tests ------------------------------------------------------------
 add_executable(netsim_tests
     core/bytes_test.cpp
+    core/ethernet_test.cpp
+    core/mac_address_test.cpp
     core/result_test.cpp
     exceptions_test.cpp
     version_test.cpp
