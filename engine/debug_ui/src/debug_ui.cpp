@@ -63,6 +63,8 @@ core::Result<DebugUi> init_debug_ui(platform::Platform& platform, platform::Wind
     // directory; that would scatter files wherever the program was started.
     io.IniFilename = nullptr;
     if (desc.docking) {
+        // ImGui's flags are plain int enums, combined with |: that is its API.
+        // NOLINTNEXTLINE(bugprone-signed-bitwise)
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     }
     ImGui::StyleColorsDark();

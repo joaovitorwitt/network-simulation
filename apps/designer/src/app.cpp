@@ -81,16 +81,19 @@ void draw_menu_bar(App& app) {
 // A one-line bar along the bottom edge of the window. A "side bar" reserves
 // that strip, so the dock space below does not cover it.
 void draw_status_bar(ImGuiViewport& viewport) {
+    // ImGui's flags are plain int enums, combined with |: that is its API.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    // NOLINTEND(bugprone-signed-bitwise)
     // A menu bar inside the side bar gives the text the same height and
-    // padding as the main menu bar.
+    // padding as the main menu bar. BeginMenuBar is only called if the side
+    // bar is visible (&& stops at the first false).
     if (ImGui::BeginViewportSideBar("##StatusBar", &viewport, ImGuiDir_Down,
-                                    ImGui::GetFrameHeight(), flags)) {
-        if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("Ready");
-            ImGui::EndMenuBar();
-        }
+                                    ImGui::GetFrameHeight(), flags) &&
+        ImGui::BeginMenuBar()) {
+        ImGui::TextUnformatted("Ready");
+        ImGui::EndMenuBar();
     }
     // Unlike most ImGui pairs, End() is called whatever Begin returned.
     ImGui::End();
