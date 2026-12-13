@@ -1,0 +1,36 @@
+#pragma once
+
+// The designer's state and its frame function.
+//
+// main() creates the platform, the window, the OpenGL context and the UI, then
+// calls run_frame() until `running` becomes false. Everything one frame does is
+// in run_frame(), so that a browser, which owns the loop and calls the program
+// once per frame, can drive the same code later (ADR-0011, ADR-0013).
+
+#include <engine/debug_ui/debug_ui.hpp>
+#include <engine/platform/input.hpp>
+#include <engine/platform/platform.hpp>
+#include <engine/platform/window.hpp>
+#include <engine/render/context.hpp>
+
+namespace netsim::designer {
+
+struct App {
+    // Not owned: main() owns these and destroys them after the App is done.
+    engine::platform::Platform* platform = nullptr;
+    engine::platform::Window* window = nullptr;
+    engine::render::Context* context = nullptr;
+    engine::debug_ui::DebugUi* ui = nullptr;
+
+    engine::platform::Input input{};
+    // Becomes false when the user closes the window or picks File > Exit.
+    bool running = true;
+    // False until the panels have been put in their default places. Set back to
+    // false by View > Reset layout.
+    bool layout_built = false;
+};
+
+// Reads input, builds the interface and shows one frame.
+void run_frame(App& app);
+
+} // namespace netsim::designer

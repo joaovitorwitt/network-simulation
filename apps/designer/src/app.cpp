@@ -1,0 +1,151 @@
+#include "app.hpp"
+
+#include <imgui.h>
+// The DockBuilder functions are not in ImGui's stable API yet, so they live in
+// its internal header.
+#include <engine/debug_ui/debug_ui.hpp>
+#include <engine/math/vec4.hpp>
+#include <engine/platform/input.hpp>
+#include <engine/render/context.hpp>
+
+#include <imgui_internal.h>
+
+namespace netsim::designer {
+
+namespace {
+
+// Panel titles. ImGui identifies a window by its title, so the docking layout
+// refers to panels by these same strings.
+constexpr const char* DiagramPanel = "Diagram";
+constexpr const char* PropertiesPanel = "Properties";
+constexpr const char* FramesPanel = "Frames";
+
+// Behind the panels; only visible if every panel is undocked and moved away.
+constexpr engine::math::Vec4 BackgroundColor{0.10f, 0.10f, 0.12f, 1.0f};
+
+// Share of the dock space each side panel takes when the layout is built.
+constexpr float PropertiesWidthRatio = 0.25f;
+constexpr float FramesHeightRatio = 0.30f;
+
+// Splits the dock space into three areas and puts one panel in each:
+//
+//     +--------------------+------------+
+//     |                    |            |
+//     |      Diagram       | Properties |
+//     |                    |            |
+//     +--------------------+            |
+//     |       Frames       |            |
+//     +--------------------+------------+
+//
+// It only says where panels go; ImGui places them when they are created later
+// in the same frame.
+void build_default_layout(ImGuiID dockspace_id, const ImGuiViewport& viewport) {
+    // Start from an empty node, so this also works as "reset layout".
+    ImGui::DockBuilderRemoveNode(dockspace_id);
+    ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspace_id, viewport.WorkSize);
+
+    // Each split cuts a node in two: the returned id is the new part on the
+    // given side, and the last argument receives what remains.
+    ImGuiID center = dockspace_id;
+    const ImGuiID right =
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, PropertiesWidthRatio, nullptr, &center);
+    const ImGuiID bottom =
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, FramesHeightRatio, nullptr, &center);
+
+    ImGui::DockBuilderDockWindow(DiagramPanel, center);
+    ImGui::DockBuilderDockWindow(PropertiesPanel, right);
+    ImGui::DockBuilderDockWindow(FramesPanel, bottom);
+    ImGui::DockBuilderFinish(dockspace_id);
+}
+
+void draw_menu_bar(App& app) {
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
+    }
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Exit", "Alt+F4")) {
+            app.running = false;
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("View")) {
+        if (ImGui::MenuItem("Reset layout")) {
+            app.layout_built = false;
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndMainMenuBar();
+}
+
+// A one-line bar along the bottom edge of the window. A "side bar" reserves
+// that strip, so the dock space below does not cover it.
+void draw_status_bar(ImGuiViewport& viewport) {
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    // A menu bar inside the side bar gives the text the same height and
+    // padding as the main menu bar.
+    if (ImGui::BeginViewportSideBar("##StatusBar", &viewport, ImGuiDir_Down,
+                                    ImGui::GetFrameHeight(), flags)) {
+        if (ImGui::BeginMenuBar()) {
+            ImGui::TextUnformatted("Ready");
+            ImGui::EndMenuBar();
+        }
+    }
+    // Unlike most ImGui pairs, End() is called whatever Begin returned.
+    ImGui::End();
+}
+
+// One empty panel. ImGui::Begin returns false when the panel is hidden (for
+// example, another tab of the same dock node is in front); its contents are
+// then skipped, but End() is still required.
+void draw_panel(const char* title, const char* placeholder) {
+    if (ImGui::Begin(title)) {
+        ImGui::TextDisabled("%s", placeholder);
+    }
+    ImGui::End();
+}
+
+void draw_interface(App& app) {
+    ImGuiViewport& viewport = *ImGui::GetMainViewport();
+
+    // The bars come first: they shrink the viewport's work area, and the dock
+    // space fills what is left.
+    draw_menu_bar(app);
+    draw_status_bar(viewport);
+
+    const ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
+    if (!app.layout_built) {
+        build_default_layout(dockspace_id, viewport);
+        app.layout_built = true;
+    }
+    ImGui::DockSpaceOverViewport(dockspace_id, &viewport);
+
+    draw_panel(DiagramPanel, "The network diagram will be drawn here.");
+    draw_panel(PropertiesPanel, "The selected device's settings will appear here.");
+    draw_panel(FramesPanel, "Frames sent during a run will be listed here.");
+}
+
+} // namespace
+
+void run_frame(App& app) {
+    // Window close button, Alt+F4. ImGui receives the same events through the
+    // debug UI's event hook.
+    engine::platform::poll_events(*app.platform, app.input);
+    if (app.input.quit_requested) {
+        app.running = false;
+    }
+
+    engine::render::begin_frame(*app.context, *app.window);
+    engine::render::clear(*app.context, BackgroundColor);
+
+    engine::debug_ui::begin_debug_ui_frame(*app.ui);
+    draw_interface(app);
+    engine::debug_ui::end_debug_ui_frame(*app.ui);
+
+    engine::render::present(*app.context, *app.window);
+    // The frame has seen this frame's key presses and clicks.
+    engine::platform::clear_input_transitions(app.input);
+}
+
+} // namespace netsim::designer
