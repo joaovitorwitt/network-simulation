@@ -106,9 +106,10 @@ because other LLVM versions format and diagnose differently; update them togethe
 LLVM on the development machine.
 
 Every job that configures CMake caches the FetchContent downloads in `.deps/`, keyed by
-operating system, compiler and the hash of `cmake/Dependencies.cmake`. Only sources and
-download stamps are cached, not compiled objects. The configure log prints a line for
-every download, so a run with a warm cache shows none.
+operating system, compiler and the hash of `cmake/Dependencies.cmake`. Only the downloaded
+archives (`.deps/*-tmp`) are cached: CMake checks their SHA256 and unpacks them again, and
+compiled objects are not cached. The configure log shows download progress for every file
+fetched, so a run with a warm cache shows none.
 
 The engine tests run headless: CI machines have no GPU, so they check what works without
 one (math, text layout, failures reported as errors). Drawing itself is checked by running

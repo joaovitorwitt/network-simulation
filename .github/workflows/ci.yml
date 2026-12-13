@@ -75,14 +75,12 @@ jobs:
           cmake --version
           ninja --version
 
-      # Only the downloaded sources and FetchContent's download stamps, never the
-      # *-build folders: compiled objects are not cached.
+      # Only the downloaded archives (FetchContent keeps them in <name>-tmp). CMake
+      # checks their SHA256 and unpacks them again; compiled objects are not cached.
       - name: Cache dependency downloads
         uses: actions/cache@v4
         with:
-          path: |
-            .deps/*-src
-            .deps/*-subbuild
+          path: .deps/*-tmp
           key: deps-${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
       - name: Configure
@@ -123,14 +121,12 @@ jobs:
       - name: Install Ninja and SDL3 dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build $SDL_LINUX_PACKAGES
 
-      # Only the downloaded sources and FetchContent's download stamps, never the
-      # *-build folders: compiled objects are not cached.
+      # Only the downloaded archives (FetchContent keeps them in <name>-tmp). CMake
+      # checks their SHA256 and unpacks them again; compiled objects are not cached.
       - name: Cache dependency downloads
         uses: actions/cache@v4
         with:
-          path: |
-            .deps/*-src
-            .deps/*-subbuild
+          path: .deps/*-tmp
           key: deps-${{ runner.os }}-${{ env.CC }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
       # clang-tidy needs compile_commands.json and the generated headers. The
