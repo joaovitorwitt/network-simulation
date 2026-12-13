@@ -4,7 +4,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -42,7 +41,7 @@ TEST_CASE("Time units are exact nanosecond counts", "[sim_time]") {
 }
 
 TEST_CASE("An empty queue has no next time", "[event_queue]") {
-    EventQueue<int> queue;
+    const EventQueue<int> queue;
     REQUIRE_FALSE(next_time(queue).has_value());
     REQUIRE(pending_count(queue) == 0);
     REQUIRE(current_time(queue) == 0);
@@ -57,7 +56,7 @@ TEST_CASE("Events come out in time order", "[event_queue]") {
     REQUIRE(pending_count(queue) == 3);
     REQUIRE(next_time(queue) == std::optional<SimTime>{10});
 
-    Event<int> first = pop_next(queue);
+    const Event<int> first = pop_next(queue);
     REQUIRE(first.time == 10);
     REQUIRE(first.payload == 1);
     REQUIRE(current_time(queue) == 10);
@@ -123,7 +122,7 @@ TEST_CASE("Popping moves a move-only payload out", "[event_queue]") {
     REQUIRE(event.payload != nullptr);
     REQUIRE(*event.payload == 1);
 
-    std::unique_ptr<int> owned = std::move(pop_next(queue).payload);
+    const std::unique_ptr<int> owned = std::move(pop_next(queue).payload);
     REQUIRE(*owned == 2);
 }
 
