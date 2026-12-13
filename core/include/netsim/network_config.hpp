@@ -1,0 +1,155 @@
+#pragma once
+
+// The description of a network: which devices exist, which interfaces they
+// have and which links connect them (ADR-0010). The editor, the design files,
+// the CLI and the simulation all read the same NetworkConfig.
+//
+//     NetworkConfig config;
+//     config.devices.push_back({DeviceId{1}, DeviceKind::Host, "pc1", {{"eth0", mac1}}});
+//     config.devices.push_back({DeviceId{2}, DeviceKind::Host, "pc2", {{"eth0", mac2}}});
+//     LinkConfig cable;
+//     cable.id = LinkId{1};
+//     cable.a = {DeviceId{1}, 0};   // pc1, its first interface
+//     cable.b = {DeviceId{2}, 0};
+//     config.links.push_back(cable);
+//
+//     std::vector<Problem> problems = validate(config);
+//     if (has_errors(problems)) { /* cannot run */ }
+//
+// The network is a graph kept as two lists. Links name devices by id, never by
+// pointer or by position in the list, so a device can be removed or the lists
+// copied without leaving anything dangling, and the same document gives the
+// same ids on every machine (ADR-0003). Ids are never reused within a document.
+//
+// These are plain data: nothing here checks itself when it is built. Call
+// validate() before running a network.
+
+#include <netsim/mac_address.hpp>
+#include <netsim/sim_time.hpp>
+
+#include <compare>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace netsim {
+
+// A device's id. A struct rather than a bare std::uint32_t so that a DeviceId
+// cannot be passed where a LinkId is expected, or the other way round: the
+// compiler rejects it. Comparable, so ids can be keys in a std::map.
+struct DeviceId {
+    std::uint32_t value = 0;
+    friend constexpr auto operator<=>(const DeviceId&, const DeviceId&) = default;
+};
+
+// A link's id. See DeviceId.
+struct LinkId {
+    std::uint32_t value = 0;
+    friend constexpr auto operator<=>(const LinkId&, const LinkId&) = default;
+};
+
+// What a device is. Switches come in M3 and routers in M4.
+enum class DeviceKind : std::uint8_t {
+    Host,
+};
+
+// One network interface of a device: a port with its own MAC address.
+struct InterfaceConfig {
+    std::string name; // such as "eth0"
+    MacAddress mac;
+};
+
+struct DeviceConfig {
+    DeviceId id;
+    DeviceKind kind = DeviceKind::Host;
+    std::string name; // shown to people; should be unique, must not be empty
+    std::vector<InterfaceConfig> interfaces;
+};
+
+// The usual Ethernet speeds. The value is the speed in megabits per second.
+enum class LinkSpeed : std::uint16_t {
+    Mbps10 = 10,
+    Mbps100 = 100,
+    Mbps1000 = 1000,
+};
+
+// One end of a link: a device and the index of one of its interfaces.
+struct LinkEndpoint {
+    DeviceId device;
+    std::uint32_t interface_index = 0;
+};
+
+// Defaults for a new link: gigabit Ethernet over about 100 m of cable. A
+// signal crosses copper at about 2/3 of the speed of light, 2 * 10^8 m/s, so
+// 100 m take 500 ns (Kurose and Ross, 8th ed., 1.4.1).
+inline constexpr LinkSpeed DefaultLinkSpeed = LinkSpeed::Mbps1000;
+inline constexpr SimTime DefaultPropagationDelay = 500 * Nanosecond;
+inline constexpr std::uint32_t DefaultQueueCapacity = 100;
+
+// A point-to-point cable between two interfaces. The two ends are symmetric:
+// a and b only tell them apart.
+struct LinkConfig {
+    LinkId id;
+    LinkEndpoint a;
+    LinkEndpoint b;
+    LinkSpeed speed = DefaultLinkSpeed;
+    SimTime propagation_delay = DefaultPropagationDelay;
+    std::uint32_t queue_capacity = DefaultQueueCapacity; // frames waiting to be sent
+};
+
+// A whole network. Both lists are in the order the items were created.
+struct NetworkConfig {
+    std::vector<DeviceConfig> devices;
+    std::vector<LinkConfig> links;
+};
+
+// --- Validation ---------------------------------------------------------------
+
+enum class ProblemKind : std::uint8_t {
+    // Devices
+    DuplicateDeviceId,   // an earlier device has the same id
+    EmptyDeviceName,     // the name is ""
+    RepeatedDeviceName,  // an earlier device has the same name (a warning)
+    ZeroMacAddress,      // 00:00:00:00:00:00
+    MulticastMacAddress, // a group address, which no interface may have as its own
+    DuplicateMacAddress, // an earlier interface has the same MAC address
+    // Links
+    DuplicateLinkId,        // an earlier link has the same id
+    MissingDevice,          // an end names a device that does not exist
+    MissingInterface,       // an end names an interface index the device does not have
+    LinkToSameDevice,       // both ends are on one device
+    InterfaceAlreadyLinked, // an earlier link already uses this interface
+};
+
+enum class Severity : std::uint8_t {
+    Error,   // the network cannot run
+    Warning, // the network can run, but this is probably a mistake
+};
+
+// One thing wrong with a network. Exactly one of device and link is set: the
+// item the problem is about, so the editor can highlight it.
+struct Problem {
+    ProblemKind kind = ProblemKind::DuplicateDeviceId;
+    Severity severity = Severity::Error;
+    std::optional<DeviceId> device;
+    std::optional<LinkId> link;
+    std::string message; // English, for people
+};
+
+// Checks a network and returns everything wrong with it; an empty vector means
+// it can run. The order is fixed (ADR-0003): device problems first, then link
+// problems, each in the order of the lists. Within one device: its id, its
+// name, then each interface's MAC address. Within one link: its id, end a,
+// end b, then the use of its interfaces.
+//
+// When two items clash (same id, same name, same MAC address, same interface),
+// the later one gets the problem: the earlier one came first and is kept. A
+// link that names a duplicated device id refers to the first device with it.
+[[nodiscard]] std::vector<Problem> validate(const NetworkConfig& config);
+
+// True when at least one problem is an error, so the network cannot run.
+[[nodiscard]] bool has_errors(std::span<const Problem> problems);
+
+} // namespace netsim

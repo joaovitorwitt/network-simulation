@@ -1,0 +1,199 @@
+#include <netsim/mac_address.hpp>
+#include <netsim/network_config.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+using netsim::DeviceConfig;
+using netsim::DeviceId;
+using netsim::DeviceKind;
+using netsim::has_errors;
+using netsim::LinkConfig;
+using netsim::LinkId;
+using netsim::LinkSpeed;
+using netsim::MacAddress;
+using netsim::NetworkConfig;
+using netsim::Problem;
+using netsim::ProblemKind;
+using netsim::Severity;
+using netsim::validate;
+
+namespace {
+
+// RFC 9542 reserves 00-00-5E-00-53-00 to -FF for documentation.
+constexpr MacAddress doc_mac(std::uint8_t last) {
+    return MacAddress{{0x00, 0x00, 0x5E, 0x00, 0x53, last}};
+}
+
+DeviceConfig host(std::uint32_t id, std::string name, std::uint8_t mac_last_byte) {
+    DeviceConfig device;
+    device.id = DeviceId{id};
+    device.kind = DeviceKind::Host;
+    device.name = std::move(name);
+    device.interfaces.push_back({"eth0", doc_mac(mac_last_byte)});
+    return device;
+}
+
+LinkConfig cable(std::uint32_t id, std::uint32_t device_a, std::uint32_t device_b) {
+    LinkConfig link;
+    link.id = LinkId{id};
+    link.a = {DeviceId{device_a}, 0};
+    link.b = {DeviceId{device_b}, 0};
+    return link;
+}
+
+// pc1 (id 1) and pc2 (id 2) joined by link 1: a network with no problem.
+NetworkConfig two_hosts() {
+    NetworkConfig config;
+    config.devices.push_back(host(1, "pc1", 0x01));
+    config.devices.push_back(host(2, "pc2", 0x02));
+    config.links.push_back(cable(1, 1, 2));
+    return config;
+}
+
+// Checks that there is exactly one problem, of this kind, about this device.
+void require_one_device_problem(const std::vector<Problem>& problems, ProblemKind kind,
+                                std::uint32_t device, Severity severity = Severity::Error) {
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == kind);
+    CHECK(problems[0].severity == severity);
+    CHECK(problems[0].device == DeviceId{device});
+    CHECK_FALSE(problems[0].link.has_value());
+    CHECK_FALSE(problems[0].message.empty());
+}
+
+void require_one_link_problem(const std::vector<Problem>& problems, ProblemKind kind,
+                              std::uint32_t link) {
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == kind);
+    CHECK(problems[0].severity == Severity::Error);
+    CHECK(problems[0].link == LinkId{link});
+    CHECK_FALSE(problems[0].device.has_value());
+    CHECK_FALSE(problems[0].message.empty());
+}
+
+} // namespace
+
+TEST_CASE("A new link has the documented defaults", "[network_config]") {
+    const LinkConfig link;
+    CHECK(link.speed == LinkSpeed::Mbps1000);
+    CHECK(link.propagation_delay == 500);
+    CHECK(link.queue_capacity == 100);
+}
+
+TEST_CASE("Two connected hosts have no problem", "[network_config]") {
+    const std::vector<Problem> problems = validate(two_hosts());
+    CHECK(problems.empty());
+    CHECK_FALSE(has_errors(problems));
+}
+
+TEST_CASE("An empty network has no problem", "[network_config]") {
+    CHECK(validate(NetworkConfig{}).empty());
+}
+
+TEST_CASE("A repeated device id is an error on the later device", "[network_config]") {
+    NetworkConfig config;
+    config.devices.push_back(host(1, "pc1", 0x01));
+    config.devices.push_back(host(1, "pc2", 0x02));
+    const std::vector<Problem> problems = validate(config);
+    require_one_device_problem(problems, ProblemKind::DuplicateDeviceId, 1);
+    CHECK(problems[0].message.find("pc2") != std::string::npos);
+}
+
+TEST_CASE("A repeated link id is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices.push_back(host(3, "pc3", 0x03));
+    config.devices.push_back(host(4, "pc4", 0x04));
+    config.links.push_back(cable(1, 3, 4));
+    require_one_link_problem(validate(config), ProblemKind::DuplicateLinkId, 1);
+}
+
+TEST_CASE("A link to a missing device is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.links[0].b.device = DeviceId{9};
+    require_one_link_problem(validate(config), ProblemKind::MissingDevice, 1);
+}
+
+TEST_CASE("A link to a missing interface is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.links[0].a.interface_index = 1; // pc1 has only interface 0
+    require_one_link_problem(validate(config), ProblemKind::MissingInterface, 1);
+}
+
+TEST_CASE("An interface used by two links is an error on the later link", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices.push_back(host(3, "pc3", 0x03));
+    config.links.push_back(cable(2, 3, 1)); // pc1's eth0 is already on link 1
+    const std::vector<Problem> problems = validate(config);
+    require_one_link_problem(problems, ProblemKind::InterfaceAlreadyLinked, 2);
+    CHECK(problems[0].message.find("link 1") != std::string::npos);
+}
+
+TEST_CASE("A link with both ends on one device is an error", "[network_config]") {
+    NetworkConfig config;
+    DeviceConfig pc = host(1, "pc1", 0x01);
+    pc.interfaces.push_back({"eth1", doc_mac(0x02)});
+    config.devices.push_back(pc);
+    LinkConfig loop = cable(1, 1, 1);
+    loop.b.interface_index = 1;
+    config.links.push_back(loop);
+    require_one_link_problem(validate(config), ProblemKind::LinkToSameDevice, 1);
+}
+
+TEST_CASE("A MAC address used twice is an error on the later interface", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices[1].interfaces[0].mac = doc_mac(0x01); // pc1's address
+    require_one_device_problem(validate(config), ProblemKind::DuplicateMacAddress, 2);
+}
+
+TEST_CASE("A MAC address of all zeros is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices[0].interfaces[0].mac = MacAddress{};
+    require_one_device_problem(validate(config), ProblemKind::ZeroMacAddress, 1);
+}
+
+TEST_CASE("A multicast MAC address is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices[1].interfaces[0].mac = MacAddress{{0x01, 0x00, 0x5E, 0x00, 0x00, 0x01}};
+    require_one_device_problem(validate(config), ProblemKind::MulticastMacAddress, 2);
+
+    config.devices[1].interfaces[0].mac = netsim::BroadcastMac;
+    require_one_device_problem(validate(config), ProblemKind::MulticastMacAddress, 2);
+}
+
+TEST_CASE("An empty device name is an error", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices[0].name.clear();
+    require_one_device_problem(validate(config), ProblemKind::EmptyDeviceName, 1);
+}
+
+TEST_CASE("A repeated device name is only a warning", "[network_config]") {
+    NetworkConfig config = two_hosts();
+    config.devices[1].name = "pc1";
+    const std::vector<Problem> problems = validate(config);
+    require_one_device_problem(problems, ProblemKind::RepeatedDeviceName, 2, Severity::Warning);
+    CHECK_FALSE(has_errors(problems));
+}
+
+TEST_CASE("Problems come out devices first, then links, in list order", "[network_config]") {
+    // The mistakes are made in a different order from the one expected, so the
+    // result cannot just follow the order the test made them in.
+    NetworkConfig config = two_hosts();
+    config.links[0].b.device = DeviceId{9};
+    config.devices.push_back(host(3, "", 0x03));
+    config.devices[0].interfaces[0].mac = MacAddress{};
+
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 3);
+    CHECK(problems[0].kind == ProblemKind::ZeroMacAddress);
+    CHECK(problems[0].device == DeviceId{1});
+    CHECK(problems[1].kind == ProblemKind::EmptyDeviceName);
+    CHECK(problems[1].device == DeviceId{3});
+    CHECK(problems[2].kind == ProblemKind::MissingDevice);
+    CHECK(problems[2].link == LinkId{1});
+    CHECK(has_errors(problems));
+}
