@@ -15,12 +15,12 @@
 # THIRD_PARTY_NOTICES.txt. A new dependency also needs its license text there
 # (tools/check-notices.cmake fails in CI otherwise; ADR-0005).
 #
-#   Dependency | Version | Used by
-#   -----------|---------|--------
-#   Catch2     | 3.16.1  | tests/
-#   SDL3       | 3.4.20  | engine/platform/
-#   Dear ImGui | 1.93.1  | engine/debug_ui/
-#   yyjson     | 0.13.0  | engine/data/
+#   Dependency | Version        | Used by
+#   -----------|----------------|--------
+#   Catch2     | 3.16.1         | tests/
+#   SDL3       | 3.4.20         | engine/platform/
+#   Dear ImGui | 1.93.1-docking | engine/debug_ui/
+#   yyjson     | 0.13.0         | engine/data/
 
 include(FetchContent)
 
@@ -44,11 +44,12 @@ FetchContent_Declare(SDL3
     SYSTEM
 )
 
-# Dear ImGui: immediate-mode developer UI (carcosa ADR-0013). It has no CMake build of
-# its own; engine/debug_ui/CMakeLists.txt defines the engine_imgui target.
+# Dear ImGui: immediate-mode UI (carcosa ADR-0013), from its docking branch, where panels
+# dock together like an IDE (ADR-0011). It has no CMake build of its own;
+# engine/debug_ui/CMakeLists.txt defines the engine_imgui target.
 FetchContent_Declare(imgui
-    URL      https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
-    URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
+    URL      https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1-docking.tar.gz
+    URL_HASH SHA256=055a0b9023905e7ad9c0852706a7b19ca4cc8a34e56f4b25732edb9d8efda961
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     SYSTEM
 )
