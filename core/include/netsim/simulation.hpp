@@ -134,6 +134,8 @@ struct Channel {
 };
 
 struct LinkState {
+    std::size_t device_a = 0; // index in config.devices of end a
+    std::size_t device_b = 0;
     Channel a_to_b;
     Channel b_to_a;
 };
@@ -169,7 +171,8 @@ struct Simulation {
 // Schedules a command to run at `time`. Fails when `time` is before the current
 // time, when the device or the interface does not exist, or when the payload
 // is longer than 1500 bytes.
-[[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time, Command command);
+[[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time,
+                                            const Command& command);
 
 enum class AdvanceResult : std::uint8_t {
     ReachedTime,    // every event up to the time was processed
@@ -196,8 +199,8 @@ bool step(Simulation& simulation);
 
 // How many frames a device's network cards accepted. A card accepts frames
 // addressed to its own MAC address, to broadcast or to a multicast group, and
-// ignores the others.
-// Asking about a device that is not in the network is a bug.
-[[nodiscard]] std::uint64_t accepted_frame_count(const Simulation& simulation, DeviceId device);
+// ignores the others. Empty when the device is not in the network.
+[[nodiscard]] std::optional<std::uint64_t> accepted_frame_count(const Simulation& simulation,
+                                                                DeviceId device);
 
 } // namespace netsim

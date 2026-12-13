@@ -139,11 +139,12 @@ void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
 // card does in hardware (Kurose and Ross, 8th ed., 6.4.1).
 void handle(Simulation& simulation, const ArrivalEvent& arrival) {
     const LinkConfig& link = simulation.config.links[arrival.link];
-    const LinkEndpoint& receiver = arrival.direction == Direction::AToB ? link.b : link.a;
-    const std::optional<std::size_t> device = find_device(simulation.config, receiver.device);
-    NETSIM_CORE_ASSERT(device.has_value(), "a link of a valid network names a missing device");
+    const detail::LinkState& state = simulation.links[arrival.link];
+    const bool to_b = arrival.direction == Direction::AToB;
+    const LinkEndpoint& receiver = to_b ? link.b : link.a;
+    const std::size_t device = to_b ? state.device_b : state.device_a;
     const MacAddress own =
-        simulation.config.devices[*device].interfaces[receiver.interface_index].mac;
+        simulation.config.devices[device].interfaces[receiver.interface_index].mac;
 
     const Transmission& t = simulation.record[arrival.transmission];
     const Result<EthernetFrame> frame = parse_ethernet_frame(t.frame);
@@ -153,7 +154,7 @@ void handle(Simulation& simulation, const ArrivalEvent& arrival) {
     const MacAddress destination = frame.value().header.destination;
     // Broadcast is a multicast address too; it is named for clarity.
     if (destination == own || is_broadcast(destination) || is_multicast(destination)) {
-        ++simulation.devices[*device].accepted_frames;
+        ++simulation.devices[device].accepted_frames;
     }
 }
 
@@ -177,9 +178,9 @@ Result<Simulation> create_simulation(const NetworkConfig& config) {
         std::string message = "the network cannot run:";
         for (const Problem& problem : problems) {
             if (problem.severity == Severity::Error) {
-                message += " ";
+                message += ' ';
                 message += problem.message;
-                message += ";";
+                message += ';';
             }
         }
         message.pop_back(); // the last ';'
@@ -195,39 +196,50 @@ Result<Simulation> create_simulation(const NetworkConfig& config) {
     simulation.links.resize(config.links.size());
     for (std::size_t i = 0; i < config.links.size(); ++i) {
         const LinkConfig& link = config.links[i];
-        // validate() guarantees that both ends exist and are distinct.
+        // validate() has checked that both ends exist; this only keeps a bug in
+        // it from becoming an out-of-bounds access.
         const std::optional<std::size_t> a = find_device(config, link.a.device);
         const std::optional<std::size_t> b = find_device(config, link.b.device);
-        NETSIM_CORE_ASSERT(a.has_value() && b.has_value(), "validate() missed a link end");
+        if (!a.has_value() || !b.has_value()) {
+            return Error{"link " + std::to_string(link.id.value) + " names a missing device"};
+        }
+        simulation.links[i].device_a = *a;
+        simulation.links[i].device_b = *b;
         simulation.devices[*a].attachments[link.a.interface_index] = Attachment{i, Direction::AToB};
         simulation.devices[*b].attachments[link.b.interface_index] = Attachment{i, Direction::BToA};
     }
     return simulation;
 }
 
-Result<void> schedule_command(Simulation& simulation, SimTime time, Command command) {
+Result<void> schedule_command(Simulation& simulation, SimTime time, const Command& command) {
     const SimTime now = current_time(simulation.events);
     if (time < now) {
-        return Error{"a command cannot be scheduled at " + std::to_string(time) +
-                     " ns, before the current time " + std::to_string(now) + " ns"};
+        const std::string message = "a command cannot be scheduled at " + std::to_string(time) +
+                                    " ns, before the current time " + std::to_string(now) + " ns";
+        return Error{message};
     }
 
     // The only kind of command so far.
-    auto* send_ptr = std::get_if<SendTestFrame>(&command);
-    NETSIM_CORE_ASSERT(send_ptr != nullptr, "unknown command");
-    SendTestFrame& send = *send_ptr;
+    const auto* send_ptr = std::get_if<SendTestFrame>(&command);
+    if (send_ptr == nullptr) {
+        return Error{"unknown command"};
+    }
+    const SendTestFrame& send = *send_ptr;
     const std::optional<std::size_t> device = find_device(simulation.config, send.device);
     if (!device) {
         return Error{"device " + std::to_string(send.device.value) + " does not exist"};
     }
     const DeviceConfig& config = simulation.config.devices[*device];
     if (send.interface_index >= config.interfaces.size()) {
-        return Error{"device " + std::to_string(send.device.value) + " has no interface " +
-                     std::to_string(send.interface_index)};
+        const std::string message = "device " + std::to_string(send.device.value) +
+                                    " has no interface " + std::to_string(send.interface_index);
+        return Error{message};
     }
 
-    const EthernetHeader header{send.destination, config.interfaces[send.interface_index].mac,
-                                EtherTypeLocalExperimental1};
+    EthernetHeader header;
+    header.destination = send.destination;
+    header.source = config.interfaces[send.interface_index].mac;
+    header.ether_type = EtherTypeLocalExperimental1;
     Result<std::vector<std::uint8_t>> frame = build_ethernet_frame(header, send.payload);
     if (!frame) {
         return frame.error();
@@ -276,9 +288,11 @@ std::span<const Transmission> transmissions(const Simulation& simulation) {
     return simulation.record;
 }
 
-std::uint64_t accepted_frame_count(const Simulation& simulation, DeviceId device) {
+std::optional<std::uint64_t> accepted_frame_count(const Simulation& simulation, DeviceId device) {
     const std::optional<std::size_t> index = find_device(simulation.config, device);
-    NETSIM_CORE_ASSERT(index.has_value(), "accepted_frame_count: no such device");
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
     return simulation.devices[*index].accepted_frames;
 }
 

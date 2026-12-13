@@ -102,11 +102,11 @@ TEST_CASE("a 60-byte frame arrives after its transmission and propagation delays
         SimTime arrival;
     };
     // (60 + 12) bytes * 8, 80 or 800 ns per byte, plus 500 ns of cable.
-    const std::array<Case, 3> cases = {{
-        {LinkSpeed::Mbps1000, 576 + 500},
-        {LinkSpeed::Mbps100, 5760 + 500},
-        {LinkSpeed::Mbps10, 57600 + 500},
-    }};
+    const std::array<Case, 3> cases{
+        Case{LinkSpeed::Mbps1000, 576 + 500},
+        Case{LinkSpeed::Mbps100, 5760 + 500},
+        Case{LinkSpeed::Mbps10, 57600 + 500},
+    };
     for (const Case& c : cases) {
         INFO("speed " << static_cast<int>(c.speed) << " Mb/s");
         Simulation sim = start(two_hosts(c.speed));
