@@ -14,7 +14,11 @@ list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 
 # --- netsim_tests ------------------------------------------------------------
-add_executable(netsim_tests version_test.cpp)
+add_executable(netsim_tests
+    core/bytes_test.cpp
+    core/result_test.cpp
+    version_test.cpp
+)
 
 # Catch2::Catch2WithMain provides main(); we only write TEST_CASEs.
 target_link_libraries(netsim_tests PRIVATE netsim::core Catch2::Catch2WithMain)
@@ -23,6 +27,7 @@ catch_discover_tests(netsim_tests)
 
 # --- engine_tests ------------------------------------------------------------
 add_executable(engine_tests
+    engine/core/assert_coexistence_test.cpp
     engine/core/assert_disabled_test.cpp
     engine/core/assert_test.cpp
     engine/core/clock_test.cpp
@@ -68,7 +73,10 @@ if(NETSIM_BUILD_RENDER)
     target_link_libraries(engine_tests PRIVATE engine::render)
 endif()
 
-target_link_libraries(engine_tests PRIVATE engine::core engine::math Catch2::Catch2WithMain)
+# netsim::core only for engine/core/assert_coexistence_test.cpp, which checks
+# that the core's and the engine's assertion headers can be included together.
+target_link_libraries(engine_tests PRIVATE engine::core engine::math netsim::core
+                                           Catch2::Catch2WithMain)
 netsim_set_test_options(engine_tests)
 # The font tests read the fonts in assets/.
 netsim_copy_assets(engine_tests)
