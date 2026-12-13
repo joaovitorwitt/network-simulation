@@ -6,6 +6,7 @@ target_sources(netsim_core PRIVATE
     src/bytes.cpp
     src/ethernet.cpp
     src/network_config.cpp
+    src/simulation.cpp
     src/version.cpp
 )
 

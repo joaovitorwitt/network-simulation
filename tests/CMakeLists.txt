@@ -21,6 +21,7 @@ add_executable(netsim_tests
     core/mac_address_test.cpp
     core/network_config_test.cpp
     core/result_test.cpp
+    core/simulation_test.cpp
     exceptions_test.cpp
     version_test.cpp
 )
