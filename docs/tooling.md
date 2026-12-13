@@ -125,9 +125,9 @@ Windows MSVC. On Linux it first installs SDL3's development packages. A separate
 `cmake -P tools/check-notices.cmake`, which fails when a dependency, a `third_party/`
 folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`. The "WebAssembly" job
 installs the pinned emsdk (cached), then configures, builds and tests the `emscripten`
-preset, so `netsim_tests` runs in Node.js.
+preset, so `netsim_tests` and `design_tests` run in Node.js.
 
-The `quality` job ("Format and clang-tidy", Ubuntu 24.04) checks the code in `core/`,
+The `quality` job ("Format and clang-tidy", Ubuntu 24.04) checks the code in `core/`, `design/`,
 `engine/`, `apps/` and `tests/`; the workflow lists those folders once, in `LINT_DIRS`.
 It runs `clang-format --dry-run -Werror` on every `.cpp` and `.hpp` file, then configures
 the `release` preset with Clang (no sanitizer flags) and runs `clang-tidy` on every `.cpp`

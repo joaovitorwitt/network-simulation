@@ -22,7 +22,7 @@
 // same ids on every machine (ADR-0003). Ids are never reused within a document.
 //
 // These are plain data: nothing here checks itself when it is built. Call
-// validate() before running a network.
+// validate() before running a network. They compare with ==, member by member.
 
 #include <netsim/mac_address.hpp>
 #include <netsim/sim_time.hpp>
@@ -59,6 +59,7 @@ enum class DeviceKind : std::uint8_t {
 struct InterfaceConfig {
     std::string name; // such as "eth0"
     MacAddress mac;
+    friend bool operator==(const InterfaceConfig&, const InterfaceConfig&) = default;
 };
 
 struct DeviceConfig {
@@ -66,6 +67,7 @@ struct DeviceConfig {
     DeviceKind kind = DeviceKind::Host;
     std::string name; // shown to people; should be unique, must not be empty
     std::vector<InterfaceConfig> interfaces;
+    friend bool operator==(const DeviceConfig&, const DeviceConfig&) = default;
 };
 
 // The usual Ethernet speeds. The value is the speed in megabits per second.
@@ -79,6 +81,7 @@ enum class LinkSpeed : std::uint16_t {
 struct LinkEndpoint {
     DeviceId device;
     std::uint32_t interface_index = 0;
+    friend constexpr bool operator==(const LinkEndpoint&, const LinkEndpoint&) = default;
 };
 
 // Defaults for a new link: gigabit Ethernet over about 100 m of cable. A
@@ -97,12 +100,14 @@ struct LinkConfig {
     LinkSpeed speed = DefaultLinkSpeed;
     SimTime propagation_delay = DefaultPropagationDelay;
     std::uint32_t queue_capacity = DefaultQueueCapacity; // frames waiting to be sent
+    friend constexpr bool operator==(const LinkConfig&, const LinkConfig&) = default;
 };
 
 // A whole network. Both lists are in the order the items were created.
 struct NetworkConfig {
     std::vector<DeviceConfig> devices;
     std::vector<LinkConfig> links;
+    friend bool operator==(const NetworkConfig&, const NetworkConfig&) = default;
 };
 
 // --- Validation ---------------------------------------------------------------

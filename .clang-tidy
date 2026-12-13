@@ -49,7 +49,7 @@ Checks: >
 
 # Only report diagnostics for our own headers, never for third-party code.
 # [/\\]: a forward slash or a backslash (Windows paths).
-HeaderFilterRegex: '(core|engine|apps|tests)[/\\]'
+HeaderFilterRegex: '(core|design|engine|apps|tests)[/\\]'
 
 # Warnings stay warnings locally. The CI quality job turns every one into an error
 # (--warnings-as-errors='*', .github/workflows/ci.yml).

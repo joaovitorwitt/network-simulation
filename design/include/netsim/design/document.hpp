@@ -1,0 +1,113 @@
+#pragma once
+
+// The design document: what the editor edits and what a design file holds
+// (ADR-0010). It is a NetworkConfig, which the simulation runs, plus what only
+// the diagram needs: where each device is drawn.
+//
+//     Document doc;
+//     const DeviceId pc1 = add_host(doc, {0.0f, 0.0f});     // "PC-1"
+//     const DeviceId pc2 = add_host(doc, {200.0f, 0.0f});   // "PC-2"
+//     Result<LinkId> cable = connect(doc, pc1, pc2);
+//     if (!cable) { show(cable.error().message); }
+//     validate(doc.network);                                 // no problem
+//
+// Every change goes through the operations below, never through the fields
+// directly, so that undo (M3) has a single place to record changes. Each
+// operation that can fail returns a Result, and a failed operation changes
+// nothing: it checks everything first and only then edits the document.
+//
+// Ids come from counters in the document and are never reused, even after a
+// removal: a design file or an undo step that names device 3 always means the
+// same device (ADR-0010).
+//
+// MAC addresses. Every interface gets a unicast, locally administered address
+// built from its device id and its interface index:
+//
+//     byte    0     1     2     3     4     5
+//            02 | device id (big-endian)  | interface index
+//
+//     device 1, interface 0  ->  02:00:00:00:01:00
+//     device 300, interface 0 -> 02:00:00:01:2c:00
+//
+// 0x02 has the I/G bit (0x01) clear, so the address names one interface
+// (unicast), and the U/L bit (0x02) set, so it is locally administered: it
+// does not belong to any manufacturer's range and cannot clash with a real
+// card's address (RFC 9542, section 2.1). The same steps always give the same
+// addresses, and since device ids are never reused, no two interfaces share
+// one.
+
+#include <netsim/network_config.hpp>
+#include <netsim/result.hpp>
+
+#include <cstdint>
+#include <map>
+#include <string>
+
+namespace netsim::design {
+
+// Where a device is drawn, in world units, with y growing down (like screen
+// coordinates). Floats are fine here: positions never enter the simulation,
+// so they cannot break its determinism (ADR-0003).
+struct Position {
+    float x = 0.0f;
+    float y = 0.0f;
+    friend constexpr bool operator==(const Position&, const Position&) = default;
+};
+
+struct Document {
+    NetworkConfig network;
+    // One entry per device in network.devices. A std::map, not an
+    // unordered_map, so iterating it gives the same order on every machine.
+    std::map<DeviceId, Position> positions;
+    // The ids the next device and link will get. Ids start at 1.
+    DeviceId next_device_id{1};
+    LinkId next_link_id{1};
+    friend bool operator==(const Document&, const Document&) = default;
+};
+
+// The MAC address of interface interface_index of device device (see the
+// layout above). interface_index must be below 256.
+[[nodiscard]] MacAddress interface_mac(DeviceId device, std::uint32_t interface_index);
+
+// --- Reading -----------------------------------------------------------------
+
+// The device with this id, or nullptr. The pointer is valid until the next
+// operation that adds or removes a device.
+[[nodiscard]] const DeviceConfig* find_device(const Document& doc, DeviceId id);
+
+// The link with this id, or nullptr. Valid until the next operation that adds
+// or removes a link.
+[[nodiscard]] const LinkConfig* find_link(const Document& doc, LinkId id);
+
+// The link plugged into this interface, or nullptr when it is free.
+[[nodiscard]] const LinkConfig* link_at(const Document& doc, DeviceId device,
+                                        std::uint32_t interface_index);
+
+// --- Operations ----------------------------------------------------------------
+
+// Adds a host at position and returns its id. The host is named after the
+// first free name among "PC-1", "PC-2", ..., and has one interface, "eth0".
+DeviceId add_host(Document& doc, Position position);
+
+// Moves a device. Fails when it does not exist.
+Result<void> move_device(Document& doc, DeviceId device, Position position);
+
+// Renames a device. Fails when it does not exist, when name is empty, or when
+// another device already has this name (the CLI and the inspector find devices
+// by name, so names must be unique).
+Result<void> rename_device(Document& doc, DeviceId device, std::string name);
+
+// Removes a device and every link plugged into it. Fails when it does not
+// exist.
+Result<void> remove_device(Document& doc, DeviceId device);
+
+// Joins two devices with a new link, with the default speed, delay and queue
+// (DefaultLinkSpeed and the others). Each end uses the device's first free
+// interface. Fails when a device does not exist, when a and b are the same
+// device, or when either has no free interface.
+Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b);
+
+// Removes a link; the two interfaces become free. Fails when it does not exist.
+Result<void> remove_link(Document& doc, LinkId link);
+
+} // namespace netsim::design

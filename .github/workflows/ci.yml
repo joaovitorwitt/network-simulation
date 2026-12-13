@@ -92,8 +92,9 @@ jobs:
       - name: Test
         run: ctest --preset ci
 
-  # The core and netsim_tests cross-compiled to WebAssembly (docs/decisions/0013) and run
-  # in Node.js: a fourth platform for determinism, with 32-bit pointers. No engine.
+  # The core, the design library and their tests cross-compiled to WebAssembly
+  # (docs/decisions/0013) and run in Node.js: a fourth platform for determinism, with
+  # 32-bit pointers. No engine.
   webassembly:
     name: WebAssembly
     runs-on: ubuntu-24.04
@@ -157,7 +158,7 @@ jobs:
       CC: clang
       CXX: clang++
       # The folders that hold our own C++ code; third_party/ is not checked.
-      LINT_DIRS: core engine apps tests
+      LINT_DIRS: core design engine apps tests
 
     steps:
       - uses: actions/checkout@v4

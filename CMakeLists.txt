@@ -72,6 +72,7 @@ endif()
 
 # --- Targets -----------------------------------------------------------------
 add_subdirectory(core)
+add_subdirectory(design)
 
 # Third-party code kept in this repository, as opposed to the downloads
 # declared in cmake/Dependencies.cmake.
