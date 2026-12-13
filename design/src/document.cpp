@@ -71,14 +71,14 @@ MacAddress interface_mac(DeviceId device, std::uint32_t interface_index) {
     NETSIM_CORE_ASSERT(interface_index <= std::numeric_limits<std::uint8_t>::max(),
                        "interface_mac: the interface index must fit in one byte");
     const std::uint32_t id = device.value;
-    return MacAddress{{
-        LocalUnicastFirstByte,
-        static_cast<std::uint8_t>(id >> 24U),
-        static_cast<std::uint8_t>(id >> 16U),
-        static_cast<std::uint8_t>(id >> 8U),
-        static_cast<std::uint8_t>(id),
-        static_cast<std::uint8_t>(interface_index),
-    }};
+    MacAddress mac;
+    mac.bytes[0] = LocalUnicastFirstByte;
+    mac.bytes[1] = static_cast<std::uint8_t>(id >> 24U);
+    mac.bytes[2] = static_cast<std::uint8_t>(id >> 16U);
+    mac.bytes[3] = static_cast<std::uint8_t>(id >> 8U);
+    mac.bytes[4] = static_cast<std::uint8_t>(id);
+    mac.bytes[5] = static_cast<std::uint8_t>(interface_index);
+    return mac;
 }
 
 const DeviceConfig* find_device(const Document& doc, DeviceId id) {
