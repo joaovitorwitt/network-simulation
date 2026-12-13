@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace netsim {
@@ -13,8 +14,10 @@ namespace netsim {
 namespace {
 
 Error too_short(std::size_t wanted, std::size_t offset, std::size_t remaining) {
-    return Error{"need " + std::to_string(wanted) + " bytes at offset " + std::to_string(offset) +
-                 ", but only " + std::to_string(remaining) + " remain"};
+    std::string message = "need " + std::to_string(wanted) + " bytes at offset " +
+                          std::to_string(offset) + ", but only " + std::to_string(remaining) +
+                          " remain";
+    return Error{std::move(message)};
 }
 
 } // namespace
@@ -68,8 +71,11 @@ void ByteWriter::write_u8(std::uint8_t value) {
 
 void ByteWriter::write_u16(std::uint16_t value) {
     // Most significant byte first; the mask keeps only the byte we want.
-    out_->push_back(static_cast<std::uint8_t>((value >> 8U) & 0xFFU));
-    out_->push_back(static_cast<std::uint8_t>(value & 0xFFU));
+    // unsigned{value}: on its own, a std::uint16_t is promoted to (signed) int
+    // before any arithmetic, and bitwise operations on signed values are
+    // easy to get wrong.
+    out_->push_back(static_cast<std::uint8_t>((unsigned{value} >> 8U) & 0xFFU));
+    out_->push_back(static_cast<std::uint8_t>(unsigned{value} & 0xFFU));
 }
 
 void ByteWriter::write_u32(std::uint32_t value) {
@@ -90,8 +96,8 @@ void store_u16(std::span<std::uint8_t> bytes, std::size_t offset, std::uint16_t 
     if (!fits) {
         return; // assertions may be disabled: still never write out of bounds
     }
-    bytes[offset] = static_cast<std::uint8_t>((value >> 8U) & 0xFFU);
-    bytes[offset + 1] = static_cast<std::uint8_t>(value & 0xFFU);
+    bytes[offset] = static_cast<std::uint8_t>((unsigned{value} >> 8U) & 0xFFU);
+    bytes[offset + 1] = static_cast<std::uint8_t>(unsigned{value} & 0xFFU);
 }
 
 } // namespace netsim
