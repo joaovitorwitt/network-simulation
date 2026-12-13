@@ -20,4 +20,6 @@ std::string_view version_string() noexcept {
 
 } // namespace netsim
 
-int  badly_formatted( ){return 0;}
+int BadName() {
+    return 0;
+}
