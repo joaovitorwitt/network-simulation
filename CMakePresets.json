@@ -4,14 +4,7 @@
   "$comment": [
     "Usage: cmake --preset debug && cmake --build --preset debug && ctest --preset debug",
     "On Windows, run from a 'Developer PowerShell for VS' (or let VS Code's CMake Tools set it up).",
-    "",
-    "Future preset (web demo), to be added with the presentation layer:",
-    "  {",
-    "    \"name\": \"emscripten\",",
-    "    \"inherits\": \"release\",",
-    "    \"toolchainFile\": \"$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake\",",
-    "    \"cacheVariables\": { \"NETSIM_BUILD_TESTS\": \"OFF\" }",
-    "  }"
+    "The emscripten preset needs an activated emsdk (EMSDK set, see docs/tooling.md)."
   ],
   "configurePresets": [
     {
@@ -52,12 +45,35 @@
       "cacheVariables": {
         "NETSIM_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "emscripten",
+      "displayName": "WebAssembly (core tests)",
+      "description": "Cross-compiles the core and netsim_tests to WebAssembly; ctest runs them in Node.js. No engine, no apps.",
+      "inherits": "base",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "NETSIM_WARNINGS_AS_ERRORS": "ON",
+        "NETSIM_BUILD_APPS": "OFF",
+        "NETSIM_BUILD_ENGINE_TESTS": "OFF",
+        "NETSIM_BUILD_PLATFORM": "OFF",
+        "NETSIM_BUILD_RENDER": "OFF",
+        "NETSIM_BUILD_DEBUG_UI": "OFF",
+        "NETSIM_BUILD_DATA": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "ci", "configurePreset": "ci" }
+    { "name": "ci", "configurePreset": "ci" },
+    {
+      "name": "emscripten",
+      "configurePreset": "emscripten",
+      "$comment": "Only the test program and what it links: the engine is out of scope here.",
+      "targets": ["netsim_tests"]
+    }
   ],
   "testPresets": [
     {
@@ -68,6 +84,7 @@
     },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
-    { "name": "ci", "inherits": "base", "configurePreset": "ci" }
+    { "name": "ci", "inherits": "base", "configurePreset": "ci" },
+    { "name": "emscripten", "inherits": "base", "configurePreset": "emscripten" }
   ]
 }

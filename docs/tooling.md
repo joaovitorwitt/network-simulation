@@ -22,6 +22,7 @@ command lines. Each preset builds into its own folder, `build/<preset>/`.
 | `debug` | Debug | ASan (+ UBSan on GCC/Clang) | no |
 | `release` | RelWithDebInfo | no | no |
 | `ci` | Debug | ASan (+ UBSan on GCC/Clang) | yes |
+| `emscripten` | Debug, WebAssembly | no | yes |
 
 ```sh
 cmake --preset debug          # configure
@@ -30,7 +31,34 @@ ctest --preset debug          # test
 ```
 
 Each preset exists as configure, build and test preset with the same name.
-A future `emscripten` preset is sketched in the `$comment` at the top of the file.
+
+### WebAssembly (`emscripten` preset)
+
+The core must stay portable to the browser ([decisions/0013](decisions/0013-web-editor-after-version-1.md)).
+The `emscripten` preset **cross-compiles** the core and `netsim_tests` to WebAssembly: the
+compiler runs on this machine but produces code for another platform (wasm32, with 32-bit
+pointers). CTest runs the result in Node.js. Only the core is built: no engine module, no
+apps, no `engine_tests` (`NETSIM_BUILD_ENGINE_TESTS=OFF`), so nothing but Catch2 is
+downloaded.
+
+The preset uses Emscripten's **toolchain file**, a CMake script read before anything else
+that says which compiler, linker and target system to use. Emscripten's also sets
+`CMAKE_CROSSCOMPILING_EMULATOR` to Node.js, which is how CTest runs a `.js` + `.wasm`
+test program.
+
+The core keeps `-fno-exceptions`; the tests and Catch2 get `-fexceptions` when compiling
+and linking, because Emscripten cannot catch exceptions without it
+(`netsim_enable_exceptions()` in `cmake/CompilerWarnings.cmake`). `tests/exceptions_test.cpp`
+checks that catching works on every platform.
+
+To run it locally (Linux or WSL), install the pinned SDK once with emsdk:
+
+```sh
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
+~/emsdk/emsdk install 7.0.5 && ~/emsdk/emsdk activate 7.0.5
+source ~/emsdk/emsdk_env.sh     # sets EMSDK and PATH, in every new shell
+cmake --preset emscripten && cmake --build --preset emscripten && ctest --preset emscripten
+```
 
 ### Sanitizers
 
@@ -95,7 +123,9 @@ VS Code, where CMake Tools loads that environment automatically.
 `main` and every pull request, on three configurations: Linux GCC, Linux Clang and
 Windows MSVC. On Linux it first installs SDL3's development packages. A separate job runs
 `cmake -P tools/check-notices.cmake`, which fails when a dependency, a `third_party/`
-folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`.
+folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`. The "WebAssembly" job
+installs the pinned emsdk (cached), then configures, builds and tests the `emscripten`
+preset, so `netsim_tests` runs in Node.js.
 
 The `quality` job ("Format and clang-tidy", Ubuntu 24.04) checks the code in `core/`,
 `engine/`, `apps/` and `tests/`; the workflow lists those folders once, in `LINT_DIRS`.

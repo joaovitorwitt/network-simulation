@@ -92,6 +92,63 @@ jobs:
       - name: Test
         run: ctest --preset ci
 
+  # The core and netsim_tests cross-compiled to WebAssembly (docs/decisions/0013) and run
+  # in Node.js: a fourth platform for determinism, with 32-bit pointers. No engine.
+  webassembly:
+    name: WebAssembly
+    runs-on: ubuntu-24.04
+    env:
+      # Pinned: other Emscripten versions may compile and link differently.
+      EMSDK_VERSION: 7.0.5
+      EMSDK: ${{ github.workspace }}/.emsdk
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Cache emsdk
+        id: cache-emsdk
+        uses: actions/cache@v4
+        with:
+          path: .emsdk
+          key: emsdk-${{ runner.os }}-${{ env.EMSDK_VERSION }}
+
+      # emsdk is the Emscripten SDK manager: it downloads the compiler (clang for wasm),
+      # the Emscripten tools and Node.js, and pins them all to one SDK version.
+      - name: Install emsdk
+        if: steps.cache-emsdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK"
+          "$EMSDK/emsdk" install "$EMSDK_VERSION"
+
+      # Activation writes .emscripten (the SDK's config); emsdk_env.sh then prints the
+      # PATH it needs, which GITHUB_PATH carries to the next steps.
+      - name: Activate emsdk
+        run: |
+          "$EMSDK/emsdk" activate "$EMSDK_VERSION"
+          source "$EMSDK/emsdk_env.sh"
+          dirname "$(command -v emcc)" >> "$GITHUB_PATH"
+          dirname "$(command -v node)" >> "$GITHUB_PATH"
+          emcc --version
+          node --version
+
+      - name: Cache dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: .deps/*-tmp
+          key: deps-wasm-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Configure
+        run: cmake --preset emscripten ${{ env.DEPS_ARGS }}
+
+      - name: Build
+        run: cmake --build --preset emscripten
+
+      - name: Test
+        run: ctest --preset emscripten
+
   # Formatting and static analysis (.clang-format, .clang-tidy).
   quality:
     name: Format and clang-tidy
