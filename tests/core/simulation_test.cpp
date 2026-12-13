@@ -7,7 +7,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstddef>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -96,18 +96,17 @@ void send_at(Simulation& simulation, SimTime time, const SendTestFrame& command)
 
 } // namespace
 
-TEST_CASE("a 60-byte frame arrives after its transmission and propagation delays",
-          "[simulation]") {
+TEST_CASE("a 60-byte frame arrives after its transmission and propagation delays", "[simulation]") {
     struct Case {
         LinkSpeed speed;
         SimTime arrival;
     };
     // (60 + 12) bytes * 8, 80 or 800 ns per byte, plus 500 ns of cable.
-    const Case cases[] = {
+    const std::array<Case, 3> cases = {{
         {LinkSpeed::Mbps1000, 576 + 500},
         {LinkSpeed::Mbps100, 5760 + 500},
         {LinkSpeed::Mbps10, 57600 + 500},
-    };
+    }};
     for (const Case& c : cases) {
         INFO("speed " << static_cast<int>(c.speed) << " Mb/s");
         Simulation sim = start(two_hosts(c.speed));
@@ -213,8 +212,7 @@ TEST_CASE("a frame that finds the queue full is dropped", "[simulation]") {
     CHECK(accepted_frame_count(sim, DeviceId{2}) == 3);
 }
 
-TEST_CASE("a queue of capacity 0 drops every frame that finds the sender busy",
-          "[simulation]") {
+TEST_CASE("a queue of capacity 0 drops every frame that finds the sender busy", "[simulation]") {
     Simulation sim = start(two_hosts(LinkSpeed::Mbps1000, 0));
     send_at(sim, 0, send(1, Pc2Mac));
     send_at(sim, 0, send(1, Pc2Mac));
@@ -251,10 +249,10 @@ TEST_CASE("a frame sent on an interface without a cable is dropped", "[simulatio
 
 TEST_CASE("a card accepts its own address, broadcast and multicast only", "[simulation]") {
     Simulation sim = start(two_hosts());
-    send_at(sim, 0, send(1, doc_mac(0x99)));                   // someone else
-    send_at(sim, 0, send(1, BroadcastMac));                    // everyone
+    send_at(sim, 0, send(1, doc_mac(0x99)));                                    // someone else
+    send_at(sim, 0, send(1, BroadcastMac));                                     // everyone
     send_at(sim, 0, send(1, MacAddress{{0x01, 0x00, 0x5E, 0x00, 0x00, 0x01}})); // a group
-    send_at(sim, 0, send(1, Pc2Mac));                          // pc2 itself
+    send_at(sim, 0, send(1, Pc2Mac));                                           // pc2 itself
     advance_until(sim, 10 * netsim::Microsecond, Unlimited);
 
     // All four crossed the cable...
@@ -315,7 +313,7 @@ namespace {
 
 // A busy run: frames both ways, a queue that fills, and frames that are ignored.
 void schedule_busy_run(Simulation& sim) {
-    for (std::uint32_t i = 0; i < 5; ++i) {
+    for (SimTime i = 0; i < 5; ++i) {
         send_at(sim, i * 100, send(1, Pc2Mac));
         send_at(sim, i * 150, send(2, i % 2 == 0 ? BroadcastMac : doc_mac(0x77)));
     }
@@ -323,8 +321,7 @@ void schedule_busy_run(Simulation& sim) {
 
 } // namespace
 
-TEST_CASE("the same commands give the same record, however time is advanced",
-          "[simulation]") {
+TEST_CASE("the same commands give the same record, however time is advanced", "[simulation]") {
     const NetworkConfig config = two_hosts(LinkSpeed::Mbps100, 2);
     const SimTime end = 100 * netsim::Microsecond;
 
@@ -359,8 +356,10 @@ TEST_CASE("the same commands give the same record, however time is advanced",
     CHECK(same(again));
     CHECK(same(small_steps));
     CHECK(same(tiny_budget));
-    CHECK(accepted_frame_count(small_steps, DeviceId{1}) == accepted_frame_count(once, DeviceId{1}));
-    CHECK(accepted_frame_count(small_steps, DeviceId{2}) == accepted_frame_count(once, DeviceId{2}));
+    CHECK(accepted_frame_count(small_steps, DeviceId{1}) ==
+          accepted_frame_count(once, DeviceId{1}));
+    CHECK(accepted_frame_count(small_steps, DeviceId{2}) ==
+          accepted_frame_count(once, DeviceId{2}));
 }
 
 TEST_CASE("an invalid network is refused with a message", "[simulation]") {
@@ -386,9 +385,9 @@ TEST_CASE("bad commands are refused", "[simulation]") {
     Simulation sim = start(two_hosts());
     advance_until(sim, 1000, Unlimited);
 
-    CHECK_FALSE(schedule_command(sim, 999, send(1, Pc2Mac)));          // in the past
-    CHECK(schedule_command(sim, 1000, send(1, Pc2Mac)));               // now is fine
-    CHECK_FALSE(schedule_command(sim, 2000, send(7, Pc2Mac)));         // no device 7
+    CHECK_FALSE(schedule_command(sim, 999, send(1, Pc2Mac)));  // in the past
+    CHECK(schedule_command(sim, 1000, send(1, Pc2Mac)));       // now is fine
+    CHECK_FALSE(schedule_command(sim, 2000, send(7, Pc2Mac))); // no device 7
     CHECK_FALSE(schedule_command(sim, 2000, SendTestFrame{DeviceId{1}, 1, Pc2Mac, {}}));
     const std::vector<std::uint8_t> too_long(1501, 0);
     CHECK_FALSE(schedule_command(sim, 2000, SendTestFrame{DeviceId{1}, 0, Pc2Mac, too_long}));

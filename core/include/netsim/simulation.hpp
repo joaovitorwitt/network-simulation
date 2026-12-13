@@ -90,9 +90,9 @@ struct Transmission {
     std::uint32_t interface_index = 0;
     std::optional<LinkId> link; // empty for DroppedNotConnected
     Direction direction = Direction::AToB;
-    SimTime start_time = 0;                  // or when it was dropped
-    std::optional<SimTime> arrival_time;     // empty when dropped
-    std::vector<std::uint8_t> frame;         // the buffer, from the destination address
+    SimTime start_time = 0;              // or when it was dropped
+    std::optional<SimTime> arrival_time; // empty when dropped
+    std::vector<std::uint8_t> frame;     // the buffer, from the destination address
     TransmissionOutcome outcome = TransmissionOutcome::Delivered;
 
     friend bool operator==(const Transmission&, const Transmission&) = default;
@@ -153,7 +153,7 @@ struct DeviceState {
 } // namespace detail
 
 struct Simulation {
-    NetworkConfig config;                    // a copy: the design can change meanwhile
+    NetworkConfig config;                     // a copy: the design can change meanwhile
     std::vector<detail::DeviceState> devices; // parallel to config.devices
     std::vector<detail::LinkState> links;     // parallel to config.links
     EventQueue<detail::SimEvent> events;
@@ -169,11 +169,10 @@ struct Simulation {
 // Schedules a command to run at `time`. Fails when `time` is before the current
 // time, when the device or the interface does not exist, or when the payload
 // is longer than 1500 bytes.
-[[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time,
-                                            Command command);
+[[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time, Command command);
 
 enum class AdvanceResult : std::uint8_t {
-    ReachedTime,   // every event up to the time was processed
+    ReachedTime,    // every event up to the time was processed
     BudgetExceeded, // events up to the time are left; call again to continue
 };
 

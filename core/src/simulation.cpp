@@ -23,8 +23,8 @@ namespace {
 using detail::ArrivalEvent;
 using detail::Attachment;
 using detail::Channel;
-using detail::SendFrameEvent;
 using detail::SenderFreeEvent;
+using detail::SendFrameEvent;
 
 // Preamble (7), start frame delimiter (1) and frame check sequence (4): sent
 // with every frame but not part of the buffer (ADR-0008).
@@ -213,7 +213,7 @@ Result<void> schedule_command(Simulation& simulation, SimTime time, Command comm
     }
 
     // The only kind of command so far.
-    SendTestFrame* send_ptr = std::get_if<SendTestFrame>(&command);
+    auto* send_ptr = std::get_if<SendTestFrame>(&command);
     NETSIM_CORE_ASSERT(send_ptr != nullptr, "unknown command");
     SendTestFrame& send = *send_ptr;
     const std::optional<std::size_t> device = find_device(simulation.config, send.device);
