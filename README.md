@@ -34,6 +34,9 @@ sudo apt-get install -y ninja-build pkg-config libx11-dev libxext-dev libxrandr-
   libpipewire-0.3-dev
 ```
 
+On Windows you can also build for Linux: see
+[Windows with WSL2](docs/tooling.md#windows-with-wsl2).
+
 ## Build, run and test
 
 > **Windows:** run these commands from a **Developer PowerShell for VS** (Start menu),
