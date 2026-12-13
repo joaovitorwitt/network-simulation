@@ -40,8 +40,15 @@ TEST_CASE("a short payload is padded with zeros to a 60-byte frame", "[ethernet]
     REQUIRE(frame);
     const std::vector<std::uint8_t>& bytes = frame.value();
     REQUIRE(bytes.size() == 60);
-    const std::vector<std::uint8_t> start{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x5E,
-                                          0x00, 0x53, 0x01, 0x88, 0xB5, 0x68, 0x69, 0x00};
+    // clang-format off
+    const std::vector<std::uint8_t> start{
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // destination: broadcast
+        0x00, 0x00, 0x5E, 0x00, 0x53, 0x01, // source
+        0x88, 0xB5,                         // EtherType
+        0x68, 0x69,                         // "hi"
+        0x00,                               // first byte of padding
+    };
+    // clang-format on
     REQUIRE(std::equal(start.begin(), start.end(), bytes.begin()));
     REQUIRE(std::all_of(bytes.begin() + 16, bytes.end(), [](std::uint8_t b) { return b == 0; }));
 }
