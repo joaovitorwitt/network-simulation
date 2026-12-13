@@ -39,7 +39,7 @@ option(NETSIM_BUILD_TESTS "Build the Catch2 test suite" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_BUILD_APPS "Build the applications under apps/" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_ENABLE_SANITIZERS "Build with AddressSanitizer/UBSan where supported" OFF)
 option(NETSIM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)" OFF)
-option(NETSIM_FORCE_ASSERTS "Keep NETSIM_ASSERT enabled in Release builds too" OFF)
+option(NETSIM_FORCE_ASSERTS "Keep NETSIM_ASSERT and NETSIM_CORE_ASSERT enabled in Release builds too" OFF)
 
 # Engine modules (engine/, copied from carcosa v0.1.0; see ADR-0005). The
 # simulation core and the CLI need none of them; turning them off skips the

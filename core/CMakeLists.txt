@@ -1,7 +1,11 @@
 add_library(netsim_core STATIC)
 add_library(netsim::core ALIAS netsim_core) # consumers link to netsim::core
 
-target_sources(netsim_core PRIVATE src/version.cpp)
+target_sources(netsim_core PRIVATE
+    src/assert.cpp
+    src/bytes.cpp
+    src/version.cpp
+)
 
 # Generate a private header with the version numbers from project(VERSION ...),
 # so the version is defined in exactly one place (the root CMakeLists.txt).
@@ -12,5 +16,12 @@ target_include_directories(
     netsim_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"      # <netsim/...> for consumers
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")   # implementation-only headers
+
+# Assertions normally follow NDEBUG (off in Release). NETSIM_FORCE_ASSERTS
+# keeps them on. PUBLIC: NETSIM_CORE_ASSERT is expanded in the code that uses
+# it, so every target that links netsim_core must see the same setting.
+if(NETSIM_FORCE_ASSERTS)
+    target_compile_definitions(netsim_core PUBLIC NETSIM_CORE_ASSERTS_ENABLED=1)
+endif()
 
 netsim_set_project_options(netsim_core)
