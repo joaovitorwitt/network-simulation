@@ -22,20 +22,32 @@ on a real one.
               │  Design tool (future app)    │
               └──────┬───────────────┬───────┘
                      │ depends on    │
-                     ▼               ▼
+                     ▼               │
+                  ┌──────────────┐   │
+                  │  design      │   │
+                  │netsim_design │   │
+                  └──────┬───────┘   │
+                         ▼           ▼
 ┌──────────────┐  ┌──────────────┐  ┌──────────────────────────────┐
 │ apps/cli     │─►│  core        │  │  engine (engine::<module>)   │
 │ (terminal)   │  │  netsim_core │  │  core, math, platform (SDL3),│
 └──────────────┘  └──────────────┘  │  render (OpenGL 3.3),        │
                          ▲          │  debug_ui (Dear ImGui), data │
                          │          └──────────────────────────────┘
-              tests/ (Catch2): netsim_tests, engine_tests
+        tests/ (Catch2): netsim_tests, design_tests, engine_tests
 ```
 
 - **core** — the simulation itself, as a C++20 static library with no graphics or
   platform code. Everything else is a client of it. It is **deterministic**: the same
   input and the same random seed always produce the same result, which makes scenarios
   reproducible, bugs replayable and tests reliable.
+- **design** (`netsim::design`) — the design document: a `NetworkConfig` from the core
+  plus what only the diagram needs (where each device is drawn), and the operations that
+  edit it (add a host, connect two devices, remove a link...). Every change goes through
+  these operations, so editor logic is tested without a window and undo has one place to
+  record changes. It depends only on the core for now; reading and writing design files
+  as JSON will add `engine::data`
+  ([decisions/0010](decisions/0010-design-documents-and-library-layout.md)).
 - **apps/cli** — a terminal front end. Today it only prints the version; later it will
   run scenarios and dump traffic, which is the fastest way to inspect the simulation
   without the graphical tool.
@@ -45,8 +57,8 @@ on a real one.
   ([decisions/0005](decisions/0005-one-time-copy-of-the-carcosa-engine.md)). Each module is
   a static library `engine::<module>`; their design is explained in
   [decisions/carcosa/](decisions/carcosa/).
-- **tests** — Catch2 unit tests: `netsim_tests` for the core, `engine_tests` for the
-  engine (headless: CI has no GPU).
+- **tests** — Catch2 unit tests: `netsim_tests` for the core, `design_tests` for the
+  design document, `engine_tests` for the engine (headless: CI has no GPU).
 - **Design tool** (not started) — the application: editor, inspectors and diagrams,
   built on the engine and the core, for desktop and for the browser via Emscripten.
 
@@ -55,7 +67,8 @@ the engine or the presentation layer. See [decisions/0001](decisions/0001-separa
 
 ## Status
 
-Early phase: repository, toolchain and engine foundation in place; simulation and design
-tool not started. The scope and order of work for version 1 are in the
+Early phase: repository, toolchain and engine foundation in place; the core carries
+Ethernet frames across links, and the design document can be edited from code; the
+design tool itself is not started. The scope and order of work for version 1 are in the
 [roadmap](roadmap.md). The structure and plans described in these docs are the current
 direction and are expected to evolve.
