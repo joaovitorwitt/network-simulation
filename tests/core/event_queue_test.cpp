@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -101,9 +102,9 @@ TEST_CASE("The queue orders like a stable sort by time", "[event_queue]") {
         expected.emplace_back(time, i);
     }
 
-    // stable_sort keeps equal times in their original (insertion) order.
-    std::stable_sort(expected.begin(), expected.end(),
-                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    // stable_sort keeps equal times in their original (insertion) order. The
+    // last argument (a "projection") sorts by each pair's time only.
+    std::ranges::stable_sort(expected, std::ranges::less{}, &std::pair<SimTime, int>::first);
 
     for (const auto& [time, index] : expected) {
         const Event<int> event = pop_next(queue);
