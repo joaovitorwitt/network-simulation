@@ -7,7 +7,7 @@
 #   netsim_set_test_options(<target>)     test executables: warnings, C++20, exceptions on
 #   netsim_set_warnings(<target>)         only the warning set
 #   netsim_disable_exceptions(<target>)   compile <target> without C++ exceptions
-#   netsim_enable_exceptions(<target>)    compile <target> with C++ exceptions (MSVC needs /EHsc)
+#   netsim_enable_exceptions(<target>)    compile <target> with C++ exceptions (MSVC: /EHsc, Emscripten: -fexceptions)
 #
 # With MSVC-style compilers, CMake adds /EHsc (exceptions on) to every C++
 # target. The root CMakeLists.txt removes that default before any target is
@@ -73,11 +73,18 @@ endfunction()
 
 # netsim_enable_exceptions(<target>)
 #
-# GCC and Clang enable exceptions by default; only MSVC-style compilers need
-# the flag back, because the root CMakeLists.txt removed CMake's /EHsc.
+# GCC and Clang enable exceptions by default. MSVC-style compilers need the
+# flag back, because the root CMakeLists.txt removed CMake's /EHsc.
+# Emscripten compiles `throw` but by default cannot catch: it needs
+# -fexceptions both when compiling every object that throws or catches and
+# when linking the final program (it adds the JavaScript support code then).
+# For a library, the link option is passed on to the programs that link it.
 function(netsim_enable_exceptions target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /EHsc)
+    elseif(EMSCRIPTEN)
+        target_compile_options(${target} PRIVATE -fexceptions)
+        target_link_options(${target} PUBLIC -fexceptions)
     endif()
 endfunction()
 
