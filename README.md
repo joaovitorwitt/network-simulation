@@ -56,6 +56,7 @@ ctest --preset debug          # run the tests
 | `debug` | Debug build with AddressSanitizer (+ UndefinedBehaviorSanitizer on GCC/Clang) |
 | `release` | Optimized build with debug info |
 | `ci` | `debug` + warnings treated as errors (what GitHub Actions runs) |
+| `emscripten` | The core and its tests as WebAssembly, run in Node.js; needs emsdk (see `docs/tooling.md`) |
 
 ## Repository layout
 
