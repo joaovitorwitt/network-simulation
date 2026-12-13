@@ -23,9 +23,10 @@ env:
     libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev
     libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
     libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
-  # Keeps the downloaded dependencies outside build/, where they can be cached.
+  # Keeps the downloaded dependencies outside build/, where they can be cached. The path
+  # must be absolute: a relative one is resolved against each folder that downloads.
   # FETCHCONTENT_QUIET=OFF makes every download visible in the log.
-  DEPS_ARGS: '"-DFETCHCONTENT_BASE_DIR:PATH=.deps" "-DFETCHCONTENT_QUIET=OFF"'
+  DEPS_ARGS: '"-DFETCHCONTENT_BASE_DIR:PATH=${{ github.workspace }}/.deps" "-DFETCHCONTENT_QUIET=OFF"'
 
 jobs:
   build-and-test:
