@@ -97,6 +97,19 @@ Windows MSVC. On Linux it first installs SDL3's development packages. A separate
 `cmake -P tools/check-notices.cmake`, which fails when a dependency, a `third_party/`
 folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`.
 
+The `quality` job ("Format and clang-tidy", Ubuntu 24.04) checks the code in `core/`,
+`engine/`, `apps/` and `tests/`; the workflow lists those folders once, in `LINT_DIRS`.
+It runs `clang-format --dry-run -Werror` on every `.cpp` and `.hpp` file, then configures
+the `release` preset with Clang (no sanitizer flags) and runs `clang-tidy` on every `.cpp`
+file with all warnings as errors. Both tools are installed from PyPI with pinned versions,
+because other LLVM versions format and diagnose differently; update them together with the
+LLVM on the development machine.
+
+Every job that configures CMake caches the FetchContent downloads in `.deps/`, keyed by
+operating system, compiler and the hash of `cmake/Dependencies.cmake`. Only sources and
+download stamps are cached, not compiled objects. The configure log prints a line for
+every download, so a run with a warm cache shows none.
+
 The engine tests run headless: CI machines have no GPU, so they check what works without
 one (math, text layout, failures reported as errors). Drawing itself is checked by running
 the programs.

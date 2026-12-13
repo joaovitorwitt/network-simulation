@@ -23,6 +23,9 @@ env:
     libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev
     libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
     libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+  # Keeps the downloaded dependencies outside build/, where they can be cached.
+  # FETCHCONTENT_QUIET=OFF makes every download visible in the log.
+  DEPS_ARGS: '"-DFETCHCONTENT_BASE_DIR:PATH=.deps" "-DFETCHCONTENT_QUIET=OFF"'
 
 jobs:
   build-and-test:
@@ -71,14 +74,73 @@ jobs:
           cmake --version
           ninja --version
 
+      # Only the downloaded sources and FetchContent's download stamps, never the
+      # *-build folders: compiled objects are not cached.
+      - name: Cache dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .deps/*-src
+            .deps/*-subbuild
+          key: deps-${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+
       - name: Configure
-        run: cmake --preset ci
+        run: cmake --preset ci ${{ env.DEPS_ARGS }}
 
       - name: Build
         run: cmake --build --preset ci
 
       - name: Test
         run: ctest --preset ci
+
+  # Formatting and static analysis (.clang-format, .clang-tidy).
+  quality:
+    name: Format and clang-tidy
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang
+      CXX: clang++
+      # The folders that hold our own C++ code; third_party/ is not checked.
+      LINT_DIRS: core engine apps tests
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned: other LLVM versions format and diagnose differently.
+      - name: Install clang-format and clang-tidy
+        run: |
+          pipx install clang-format==23.1.5
+          pipx install clang-tidy==23.1.6
+          clang-format --version
+          clang-tidy --version
+
+      - name: Check formatting
+        run: |
+          git ls-files -- $LINT_DIRS | grep -E '\.(cpp|hpp)$' \
+            | xargs clang-format --dry-run -Werror
+
+      - name: Install Ninja and SDL3 dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build $SDL_LINUX_PACKAGES
+
+      # Only the downloaded sources and FetchContent's download stamps, never the
+      # *-build folders: compiled objects are not cached.
+      - name: Cache dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .deps/*-src
+            .deps/*-subbuild
+          key: deps-${{ runner.os }}-${{ env.CC }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      # clang-tidy needs compile_commands.json and the generated headers. The
+      # release preset has no sanitizer flags.
+      - name: Configure
+        run: cmake --preset release ${{ env.DEPS_ARGS }}
+
+      - name: Run clang-tidy
+        run: |
+          git ls-files -- $LINT_DIRS | grep -E '\.cpp$' \
+            | xargs -n 1 -P "$(nproc)" clang-tidy -p build/release --quiet --warnings-as-errors='*'
 
   # Every third-party component must have its license in THIRD_PARTY_NOTICES.txt
   # (docs/decisions/0005). Needs only CMake, no compiler.
