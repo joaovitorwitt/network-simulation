@@ -36,6 +36,7 @@ endif()
 
 # --- Options -----------------------------------------------------------------
 option(NETSIM_BUILD_TESTS "Build the Catch2 test suite" ${PROJECT_IS_TOP_LEVEL})
+option(NETSIM_BUILD_ENGINE_TESTS "Build engine_tests too (needs NETSIM_BUILD_TESTS)" ON)
 option(NETSIM_BUILD_APPS "Build the applications under apps/" ${PROJECT_IS_TOP_LEVEL})
 option(NETSIM_ENABLE_SANITIZERS "Build with AddressSanitizer/UBSan where supported" OFF)
 option(NETSIM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)" OFF)
