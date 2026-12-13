@@ -51,7 +51,8 @@ Checks: >
 # [/\\]: a forward slash or a backslash (Windows paths).
 HeaderFilterRegex: '(core|engine|apps|tests)[/\\]'
 
-# Warnings stay warnings locally; CI decides whether to fail on them.
+# Warnings stay warnings locally. The CI quality job turns every one into an error
+# (--warnings-as-errors='*', .github/workflows/ci.yml).
 WarningsAsErrors: ''
 
 CheckOptions:
