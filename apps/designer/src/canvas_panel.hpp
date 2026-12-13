@@ -1,0 +1,73 @@
+#pragma once
+
+// The Diagram panel: draws the design and turns mouse and keyboard input into
+// document operations (#15). The geometry it relies on is in canvas_view.hpp.
+//
+// Mouse and keys:
+//
+//     wheel                          zoom, keeping the point under the mouse
+//     middle drag, Space + left drag pan
+//     left click (Select tool)       select a device or a link; drag a device
+//                                    to move it
+//     left click (Host tool)         add a host
+//     left click (Cable tool)        first device, then second: connect them
+//     Delete                         remove the selection
+//     Escape                         cancel a cable, then go back to Select
+
+#include <engine/math/vec2.hpp>
+#include <engine/render/camera_2d.hpp>
+#include <netsim/design/document.hpp>
+#include <netsim/network_config.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "canvas_view.hpp"
+
+namespace netsim::designer {
+
+enum class Tool : std::uint8_t {
+    Select,
+    Host,
+    Cable,
+};
+
+// What the left or middle button is doing while it is held down.
+enum class Drag : std::uint8_t {
+    None,
+    MoveDevice, // dragging a device (Select tool)
+    Pan,        // moving the view
+};
+
+// One line of feedback for the status bar.
+struct StatusMessage {
+    std::string text = "Ready";
+    bool is_error = false;
+};
+
+// Everything the panel remembers between frames. The document itself is not
+// here: the panel edits a Document it is given.
+struct CanvasState {
+    engine::render::Camera2D camera{};
+    Tool tool = Tool::Select;
+    Item selection{};
+
+    Drag drag = Drag::None;
+    DeviceId dragged_device{};
+    // The device's position minus the mouse's world position when the drag
+    // started, so the device does not jump to center itself on the mouse.
+    engine::math::Vec2 drag_offset{0.0f, 0.0f};
+
+    // With the Cable tool, the first device clicked; empty before the first
+    // click and after the second.
+    std::optional<DeviceId> cable_start;
+};
+
+// Draws the panel titled title and applies this frame's input to doc.
+// keyboard_free is false while ImGui uses the keyboard (a text field has
+// focus, a widget is held): shortcuts are then ignored.
+void draw_canvas_panel(const char* title, design::Document& doc, CanvasState& state,
+                       bool keyboard_free, StatusMessage& status);
+
+} // namespace netsim::designer
