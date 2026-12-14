@@ -370,8 +370,7 @@ std::string rule_problems(std::span<const PcapRecord> records) {
         if (microseconds >= 1'000'000) {
             problems += frame_name + "timestamp has too many microseconds\n";
         }
-        const SimTime timestamp =
-            (seconds * netsim::Second) + (microseconds * netsim::Microsecond);
+        const SimTime timestamp = (seconds * netsim::Second) + (microseconds * netsim::Microsecond);
         if (record.time < timestamp || record.time - timestamp >= netsim::Second) {
             problems += frame_name + "timestamp is not when the request was sent\n";
         }
