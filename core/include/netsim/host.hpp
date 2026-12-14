@@ -190,6 +190,9 @@ struct OutgoingIpv4 {
     // Empty: the address of the interface the packet leaves by. A reply sets
     // it to the address the request was sent to.
     std::optional<Ipv4Address> source;
+    // Linux sets it on what a program sends (path MTU discovery, RFC 1191) and
+    // not on the echo replies the kernel itself makes.
+    bool dont_fragment = false;
     std::span<const std::uint8_t> payload; // at most 1480 bytes
 };
 

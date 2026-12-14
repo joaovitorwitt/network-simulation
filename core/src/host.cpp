@@ -389,6 +389,7 @@ void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
 
     Ipv4Header header;
     header.identification = host.next_identification;
+    header.dont_fragment = packet.dont_fragment;
     header.ttl = packet.ttl;
     header.protocol = packet.protocol;
     header.source = source;

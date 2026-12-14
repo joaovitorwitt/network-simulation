@@ -100,6 +100,8 @@ void send_request(HostState& host, const DeviceConfig& config, SimTime now, std:
     packet.destination = run.destination;
     packet.protocol = Ipv4ProtocolIcmp;
     packet.ttl = run.ttl;
+    // As Linux's ping sends it: its socket does path MTU discovery.
+    packet.dont_fragment = true;
     packet.payload = message;
     // This may call ping_send_failed(), which changes `run` in place: the list
     // of runs itself does not change, so the reference stays valid.
