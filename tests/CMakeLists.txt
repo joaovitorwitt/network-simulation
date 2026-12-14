@@ -21,6 +21,7 @@ add_executable(netsim_tests
     core/bytes_test.cpp
     core/checksum_test.cpp
     core/ethernet_test.cpp
+    core/icmp_test.cpp
     core/event_queue_test.cpp
     core/ipv4_address_test.cpp
     core/ipv4_test.cpp
