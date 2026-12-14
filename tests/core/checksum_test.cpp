@@ -19,7 +19,7 @@ constexpr std::array<std::uint8_t, 20> Ipv4Header{
     0x00, 0x01, 0x40, 0x00, // identification 1, flags DF, fragment offset 0
     0x40, 0x01, 0x00, 0x00, // TTL 64, protocol 1 (ICMP), checksum 0
     0xc0, 0x00, 0x02, 0x01, // source 192.0.2.1
-    0xc0, 0x00, 0x02, 0x02  // destination 192.0.2.2
+    0xc0, 0x00, 0x02, 0x02, // destination 192.0.2.2
 };
 // clang-format on
 
