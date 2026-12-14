@@ -4,6 +4,7 @@ add_library(netsim::core ALIAS netsim_core) # consumers link to netsim::core
 target_sources(netsim_core PRIVATE
     src/assert.cpp
     src/bytes.cpp
+    src/checksum.cpp
     src/ethernet.cpp
     src/network_config.cpp
     src/simulation.cpp
