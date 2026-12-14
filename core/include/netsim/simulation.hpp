@@ -37,6 +37,7 @@
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/ping.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 
@@ -73,8 +74,8 @@ struct SendIpv4Packet {
     std::vector<std::uint8_t> payload; // at most 1480 bytes: 1500 with the header
 };
 
-// Something a user does during a run. More kinds (such as a ping) come later.
-using Command = std::variant<SendTestFrame, SendIpv4Packet>;
+// Something a user does during a run. StartPing is in ping.hpp.
+using Command = std::variant<SendTestFrame, SendIpv4Packet, StartPing>;
 
 // --- The record ---------------------------------------------------------------
 
@@ -146,14 +147,20 @@ struct SendIpv4Event {
     std::vector<std::uint8_t> payload;
 };
 
+// A StartPing command whose time has come.
+struct StartPingEvent {
+    std::size_t device = 0; // index in config.devices
+    StartPing ping;
+};
+
 // A timer that a host set (host.hpp).
 struct HostTimerEvent {
     std::size_t device = 0; // index in config.devices
     HostTimer timer;
 };
 
-using SimEvent =
-    std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent, SendIpv4Event, HostTimerEvent>;
+using SimEvent = std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent, SendIpv4Event,
+                              StartPingEvent, HostTimerEvent>;
 
 // One direction of a link: the sending end's state.
 struct Channel {
@@ -200,8 +207,9 @@ struct Simulation {
 
 // Schedules a command to run at `time`. Fails when `time` is before the current
 // time, when the device or the interface does not exist, or when the payload
-// is too long: 1500 bytes for a test frame, 1480 for an IPv4 packet. Whether
-// a packet can reach its destination is only known when it runs.
+// is too long: 1500 bytes for a test frame, 1480 for an IPv4 packet. A ping is
+// also refused for the reasons in ping.hpp. Whether a packet can reach its
+// destination is only known when it runs.
 [[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time,
                                             const Command& command);
 
@@ -247,5 +255,11 @@ bool step(Simulation& simulation);
 // What a host counted. Empty when the device is not in the network.
 [[nodiscard]] std::optional<HostCounters> host_counters(const Simulation& simulation,
                                                         DeviceId device);
+
+// A host's pings, in the order they started, with every request sent so far.
+// Empty when the device is not in the network. The span is valid until the
+// simulation changes.
+[[nodiscard]] std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation,
+                                                                DeviceId device);
 
 } // namespace netsim

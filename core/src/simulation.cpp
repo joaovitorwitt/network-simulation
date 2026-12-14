@@ -3,12 +3,15 @@
 #include <netsim/event_queue.hpp>
 #include <netsim/host.hpp>
 #include <netsim/ipv4.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/ping.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -148,10 +151,22 @@ void handle(Simulation& simulation, SendFrameEvent& send) {
 
 void handle(Simulation& simulation, const detail::SendIpv4Event& send) {
     detail::HostActions actions;
+    detail::OutgoingIpv4 packet;
+    packet.destination = send.destination;
+    packet.protocol = send.protocol;
+    packet.payload = send.payload;
     detail::host_send_ipv4(simulation.devices[send.device].host,
                            simulation.config.devices[send.device], current_time(simulation.events),
-                           send.destination, send.protocol, send.payload, actions);
+                           packet, actions);
     carry_out(simulation, send.device, actions);
+}
+
+void handle(Simulation& simulation, const detail::StartPingEvent& start) {
+    detail::HostActions actions;
+    detail::host_start_ping(simulation.devices[start.device].host,
+                            simulation.config.devices[start.device],
+                            current_time(simulation.events), start.ping, actions);
+    carry_out(simulation, start.device, actions);
 }
 
 void handle(Simulation& simulation, const detail::HostTimerEvent& timer) {
@@ -218,6 +233,8 @@ void process_next(Simulation& simulation) {
         handle(simulation, *arrival);
     } else if (const auto* send_ipv4 = std::get_if<detail::SendIpv4Event>(&event.payload)) {
         handle(simulation, *send_ipv4);
+    } else if (const auto* start_ping = std::get_if<detail::StartPingEvent>(&event.payload)) {
+        handle(simulation, *start_ping);
     } else if (const auto* timer = std::get_if<detail::HostTimerEvent>(&event.payload)) {
         handle(simulation, *timer);
     }
@@ -270,6 +287,46 @@ Result<void> schedule_ipv4_packet(Simulation& simulation, SimTime time,
     }
     detail::SendIpv4Event event{device.value(), send.destination, send.protocol, send.payload};
     schedule(simulation.events, time, detail::SimEvent{std::move(event)});
+    return ok();
+}
+
+// 255.255.255.255, or the broadcast address of one of the device's subnets.
+bool is_broadcast_for(const DeviceConfig& config, Ipv4Address address) {
+    if (address == Ipv4Address{0xFFFF'FFFFU}) {
+        return true;
+    }
+    // /31 and /32 have no broadcast address (RFC 3021).
+    return std::ranges::any_of(config.interfaces, [address](const InterfaceConfig& interface) {
+        return interface.ipv4.has_value() && interface.ipv4->length <= 30U &&
+               address == broadcast_address(*interface.ipv4);
+    });
+}
+
+Result<void> schedule_ping(Simulation& simulation, SimTime time, const StartPing& ping) {
+    const Result<std::size_t> device = device_index(simulation, ping.device);
+    if (!device) {
+        return device.error();
+    }
+    // The same limits as Linux's ping, except that its count has no maximum.
+    if (ping.count == 0 || ping.count > PingMaxCount) {
+        const std::string message =
+            "a ping count of " + std::to_string(ping.count) + " is not between 1 and 65535";
+        return Error{message};
+    }
+    if (ping.ttl == 0) {
+        return Error{"a ping TTL of 0 is not between 1 and 255"};
+    }
+    if (ping.data_size > PingMaxDataSize) {
+        const std::string message =
+            "ping data of " + std::to_string(ping.data_size) + " bytes is longer than 1472 bytes";
+        return Error{message};
+    }
+    if (is_broadcast_for(simulation.config.devices[device.value()], ping.destination)) {
+        const std::string message = to_string(ping.destination) + " is a broadcast address";
+        return Error{message};
+    }
+    detail::StartPingEvent event{device.value(), ping};
+    schedule(simulation.events, time, detail::SimEvent{event});
     return ok();
 }
 
@@ -327,6 +384,9 @@ Result<void> schedule_command(Simulation& simulation, SimTime time, const Comman
     }
     if (const auto* send_ipv4 = std::get_if<SendIpv4Packet>(&command)) {
         return schedule_ipv4_packet(simulation, time, *send_ipv4);
+    }
+    if (const auto* ping = std::get_if<StartPing>(&command)) {
+        return schedule_ping(simulation, time, *ping);
     }
     return Error{"unknown command"};
 }
@@ -396,6 +456,14 @@ std::optional<HostCounters> host_counters(const Simulation& simulation, DeviceId
         return std::nullopt;
     }
     return simulation.devices[*index].host.counters;
+}
+
+std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation, DeviceId device) {
+    const std::optional<std::size_t> index = find_device(simulation.config, device);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    return std::span<const PingRun>{simulation.devices[*index].host.pings};
 }
 
 } // namespace netsim
