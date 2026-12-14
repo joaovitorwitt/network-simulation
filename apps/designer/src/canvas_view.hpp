@@ -84,6 +84,14 @@ struct Item {
 [[nodiscard]] engine::render::Camera2D zoom_at(const engine::render::Camera2D& camera,
                                                engine::math::Vec2 view_point, float new_zoom);
 
+// Where a frame is drawn on the cable from the host centered on `from` to the
+// host centered on `to`, at `progress` (0 to 1) of its way. The frame travels
+// the visible part of the cable, from the edge of one rectangle to the edge of
+// the other, so it is never hidden under a host. When the hosts overlap there
+// is no visible part, and the frame stays halfway.
+[[nodiscard]] engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 to,
+                                                float progress);
+
 // The grid point nearest to point, for a grid with lines every spacing world
 // units through the origin.
 [[nodiscard]] engine::math::Vec2 snap_to_grid(engine::math::Vec2 point, float spacing);
