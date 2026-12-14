@@ -26,6 +26,7 @@ add_executable(netsim_tests
     core/event_queue_test.cpp
     core/ipv4_address_test.cpp
     core/ipv4_test.cpp
+    core/linux_capture_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
     core/pcap_test.cpp
@@ -39,9 +40,14 @@ add_executable(netsim_tests
 # Catch2::Catch2WithMain provides main(); we only write TEST_CASEs.
 target_link_libraries(netsim_tests PRIVATE netsim::core Catch2::Catch2WithMain)
 netsim_set_test_options(netsim_tests)
+# Where the tests find the files they read, such as the real captures in
+# tests/data/captures/. The test code reads them; the core never touches files.
+target_compile_definitions(netsim_tests PRIVATE
+    NETSIM_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 # A WebAssembly program sees an in-memory file system by default. NODERAWFS gives
 # it the real one through Node.js: catch_discover_tests asks the program to write
-# its list of tests to a file, which CMake then reads.
+# its list of tests to a file, which CMake then reads, and the tests read
+# tests/data/.
 if(EMSCRIPTEN)
     target_link_options(netsim_tests PRIVATE -sNODERAWFS=1)
 endif()
@@ -102,6 +108,11 @@ if(NOT EMSCRIPTEN)
     netsim_add_tshark_test(NAME bad_icmp_checksum
                            CAPTURE "${NETSIM_CAPTURE_DIR}/ping-bad-icmp-checksum.pcap"
                            FRAMES 10 PROBLEMS 1 FIXTURE test_captures)
+    # The real Linux ping (tests/data/captures/README.md): the check itself
+    # must find nothing wrong with reality.
+    netsim_add_tshark_test(NAME linux_ping
+                           CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/ping-linux.pcap"
+                           FRAMES 12)
 endif()
 
 # --- design_tests ------------------------------------------------------------

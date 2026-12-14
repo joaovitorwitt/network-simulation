@@ -19,6 +19,11 @@ Hosts and routers follow the RFCs, and follow **Linux** where the RFCs leave a c
 - Packets waiting for an address resolution are queued, not dropped. RFC 1122 section 2.3.2.2
   says hosts SHOULD keep at least the latest one.
 - An address is asked for three times, one second apart, before giving up.
+- Echo requests set the don't-fragment flag (ping's socket does path MTU discovery); the
+  echo replies the kernel makes do not. Found by comparing captures (#26).
+
+`tests/core/linux_capture_test.cpp` checks these against a real Linux capture
+(`tests/data/captures/`).
 
 **Deliberate simplifications** in version 1, to be shown in the user guide:
 

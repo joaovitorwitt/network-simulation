@@ -1,0 +1,49 @@
+name: Linux capture
+
+# Produces the real Linux captures in tests/data/captures/ (ADR-0008): runs
+# tools/capture/ping.sh as root and uploads the pcap with the versions it was
+# made with. Started by hand, then the file is committed; the normal CI only
+# reads the committed file and never needs root. Also runs when the script
+# changes, to prove it still works.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tools/capture/**
+      - .github/workflows/capture.yml
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Capture a Linux ping
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tcpdump
+        run: sudo apt-get update && sudo apt-get install -y tcpdump iputils-ping iproute2
+
+      - name: Capture
+        run: |
+          mkdir -p out
+          sudo tools/capture/ping.sh out/ping-linux.pcap
+          sudo chown "$(id -u):$(id -g)" out/ping-linux.pcap
+
+      - name: Versions
+        run: |
+          {
+            echo "date: $(date -u +%Y-%m-%d)"
+            echo "runner: ${{ runner.os }} $(lsb_release -ds)"
+            echo "kernel: $(uname -r)"
+            echo "ping: $(ping -V | head -n 1)"
+            echo "tcpdump: $(tcpdump --version 2>&1 | head -n 1)"
+          } | tee out/versions.txt
+          tcpdump -r out/ping-linux.pcap -nn -e -v
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-captures
+          path: out/
