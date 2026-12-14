@@ -97,7 +97,7 @@ std::string ether_type_text(std::uint16_t type) {
     return name + " (" + hex16(type) + ")";
 }
 
-std::string ip_protocol_name(std::uint8_t protocol) {
+std::string_view ip_protocol_name(std::uint8_t protocol) {
     switch (protocol) {
         case Ipv4ProtocolIcmp:
             return "ICMP";
@@ -110,7 +110,7 @@ std::string ip_protocol_name(std::uint8_t protocol) {
     }
 }
 
-std::string icmp_type_name(std::uint8_t type) {
+std::string_view icmp_type_name(std::uint8_t type) {
     constexpr std::uint8_t DestinationUnreachable = 3;
     constexpr std::uint8_t Redirect = 5;
     constexpr std::uint8_t TimeExceeded = 11;
@@ -149,7 +149,7 @@ std::string dscp_name(unsigned dscp) {
 }
 
 // ECN, the low two bits of the same byte (RFC 3168), short and long.
-std::string ecn_short_name(unsigned ecn) {
+std::string_view ecn_short_name(unsigned ecn) {
     switch (ecn) {
         case 0:
             return "Not-ECT";
@@ -162,7 +162,7 @@ std::string ecn_short_name(unsigned ecn) {
     }
 }
 
-std::string ecn_long_name(unsigned ecn) {
+std::string_view ecn_long_name(unsigned ecn) {
     switch (ecn) {
         case 0:
             return "Not ECN-Capable Transport";
@@ -175,7 +175,7 @@ std::string ecn_long_name(unsigned ecn) {
     }
 }
 
-std::string set_text(bool set) {
+std::string_view set_text(bool set) {
     return set ? "Set" : "Not set";
 }
 
@@ -283,7 +283,7 @@ void dissect_icmp(Context& context, Nodes& out, std::size_t start, std::size_t e
         return;
     }
     const std::uint8_t type = frame[start];
-    const std::string name = icmp_type_name(type);
+    const std::string name{icmp_type_name(type)};
     add(out, 1, "Type", std::to_string(type) + " (" + name + ")", start, 1);
     context.summary.info = name;
 
@@ -378,13 +378,13 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
     const unsigned ecn = services & 0x3U;
     {
         std::string value = "0x" + hex(services, 2) + " (DSCP: " + dscp_name(dscp) +
-                            ", ECN: " + ecn_short_name(ecn) + ")";
+                            ", ECN: " + std::string{ecn_short_name(ecn)} + ")";
         add(out, 1, "Differentiated Services Field", std::move(value), start + 1, 1);
         std::string dscp_value = dscp == 0 ? "Default" : dscp_name(dscp);
         dscp_value += " (" + std::to_string(dscp) + ")";
         add(out, 2, "Differentiated Services Codepoint", std::move(dscp_value), start + 1, 1).bits =
             bit_pattern(services, 0xFCU, 8);
-        std::string ecn_value = ecn_long_name(ecn) + " (" + std::to_string(ecn) + ")";
+        std::string ecn_value = std::string{ecn_long_name(ecn)} + " (" + std::to_string(ecn) + ")";
         add(out, 2, "Explicit Congestion Notification", std::move(ecn_value), start + 1, 1).bits =
             bit_pattern(services, 0x03U, 8);
     }
@@ -435,14 +435,14 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
         add(out, 1, "Flags", std::move(value), start + 6, 1).bits =
             bit_pattern(flags_byte, 0xE0U, 8);
         DissectionNode& reserved_node =
-            add(out, 2, "Reserved bit", set_text(reserved), start + 6, 1);
+            add(out, 2, "Reserved bit", std::string{set_text(reserved)}, start + 6, 1);
         reserved_node.bits = bit_pattern(flags_byte, 0x80U, 8);
         if (reserved) {
             reserved_node.problem = "must be 0 (RFC 791)";
         }
-        add(out, 2, "Don't fragment", set_text(dont_fragment), start + 6, 1).bits =
+        add(out, 2, "Don't fragment", std::string{set_text(dont_fragment)}, start + 6, 1).bits =
             bit_pattern(flags_byte, 0x40U, 8);
-        add(out, 2, "More fragments", set_text(more_fragments), start + 6, 1).bits =
+        add(out, 2, "More fragments", std::string{set_text(more_fragments)}, start + 6, 1).bits =
             bit_pattern(flags_byte, 0x20U, 8);
     }
 
@@ -472,7 +472,7 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
     }
     const std::uint8_t protocol = frame[start + 9];
     const std::string protocol_text =
-        ip_protocol_name(protocol) + " (" + std::to_string(protocol) + ")";
+        std::string{ip_protocol_name(protocol)} + " (" + std::to_string(protocol) + ")";
     add(out, 1, "Protocol", protocol_text, start + 9, 1);
 
     if (!fits(context, out, 1, "Header Checksum", start + 10, 2, end)) {
@@ -526,10 +526,10 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
     if (more_fragments || fragment_offset != 0) {
         // A piece of a bigger packet; reassembly is out of scope.
         add_data(out, 0, frame, payload_start, packet_end);
-        context.summary.info = "Fragmented IP protocol (proto=" + ip_protocol_name(protocol) + " " +
-                               std::to_string(protocol) +
-                               ", off=" + std::to_string(fragment_offset * 8U) +
-                               ", ID=" + hex(identification, 4) + ")";
+        context.summary.info =
+            "Fragmented IP protocol (proto=" + std::string{ip_protocol_name(protocol)} + " " +
+            std::to_string(protocol) + ", off=" + std::to_string(fragment_offset * 8U) +
+            ", ID=" + hex(identification, 4) + ")";
         return packet_end;
     }
     if (protocol == Ipv4ProtocolIcmp) {
