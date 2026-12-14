@@ -73,4 +73,21 @@ engine::math::Vec2 snap_to_grid(engine::math::Vec2 point, float spacing) {
     };
 }
 
+engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 to, float progress) {
+    // The cable is from + t * (to - from), t from 0 to 1. It leaves the first
+    // rectangle where |t * dx| reaches half the width or |t * dy| half the
+    // height, whichever comes first; by symmetry it enters the second one at
+    // 1 - t.
+    const engine::math::Vec2 delta = to - from;
+    float edge = 0.5f;
+    if (delta.x != 0.0f) {
+        edge = std::min(edge, (HostWidth / 2.0f) / std::abs(delta.x));
+    }
+    if (delta.y != 0.0f) {
+        edge = std::min(edge, (HostHeight / 2.0f) / std::abs(delta.y));
+    }
+    const float t = edge + ((1.0f - (2.0f * edge)) * std::clamp(progress, 0.0f, 1.0f));
+    return from + (delta * t);
+}
+
 } // namespace netsim::designer

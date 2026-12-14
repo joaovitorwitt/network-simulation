@@ -144,3 +144,27 @@ TEST_CASE("an empty document hits nothing", "[designer][canvas]") {
 
     CHECK(designer::hit_test(doc, {0.0f, 0.0f}, Tolerance).kind == ItemKind::None);
 }
+
+TEST_CASE("a frame travels the cable between the hosts' edges", "[designer][canvas]") {
+    const Vec2 from{0.0f, 0.0f};
+    const Vec2 to{200.0f, 0.0f};
+    const float half_width = designer::HostWidth / 2.0f;
+
+    CHECK(designer::frame_position(from, to, 0.0f) == Vec2{half_width, 0.0f});
+    CHECK(designer::frame_position(from, to, 0.5f) == Vec2{100.0f, 0.0f});
+    CHECK(designer::frame_position(from, to, 1.0f) == Vec2{200.0f - half_width, 0.0f});
+    // Going the other way, it starts at the other host.
+    CHECK(designer::frame_position(to, from, 0.0f) == Vec2{200.0f - half_width, 0.0f});
+
+    // Vertical: the rectangle's height counts.
+    const float half_height = designer::HostHeight / 2.0f;
+    CHECK(designer::frame_position(from, {0.0f, 200.0f}, 0.0f) == Vec2{0.0f, half_height});
+}
+
+TEST_CASE("a frame between overlapping hosts stays halfway", "[designer][canvas]") {
+    const Vec2 from{0.0f, 0.0f};
+    const Vec2 to{10.0f, 0.0f};
+    CHECK(designer::frame_position(from, to, 0.0f) == Vec2{5.0f, 0.0f});
+    CHECK(designer::frame_position(from, to, 1.0f) == Vec2{5.0f, 0.0f});
+    CHECK(designer::frame_position(from, from, 0.3f) == from);
+}
