@@ -190,6 +190,21 @@ bool json_has_field(const JsonValue& object, std::string_view key) {
            yyjson_obj_getn(object.handle, key.data(), key.size()) != nullptr;
 }
 
+core::Result<std::vector<std::string>> json_object_keys(const JsonValue& object) {
+    check_value(object);
+    if (!yyjson_is_obj(object.handle)) {
+        return type_error(object, "an object");
+    }
+    std::vector<std::string> keys;
+    keys.reserve(yyjson_obj_size(object.handle));
+    yyjson_obj_iter iter = yyjson_obj_iter_with(object.handle);
+    for (const yyjson_val* key = yyjson_obj_iter_next(&iter); key != nullptr;
+         key = yyjson_obj_iter_next(&iter)) {
+        keys.emplace_back(yyjson_get_str(key), yyjson_get_len(key));
+    }
+    return keys;
+}
+
 core::Result<std::size_t> json_array_size(const JsonValue& array) {
     check_value(array);
     if (!yyjson_is_arr(array.handle)) {
@@ -315,6 +330,10 @@ JsonObjectBuilder json_builder_root(JsonBuilder& builder) {
 
 void json_set_number(JsonObjectBuilder object, std::string_view key, f64 value) {
     add_field(object, key, yyjson_mut_real(object.doc, value));
+}
+
+void json_set_float(JsonObjectBuilder object, std::string_view key, f32 value) {
+    add_field(object, key, yyjson_mut_float(object.doc, value));
 }
 
 void json_set_integer(JsonObjectBuilder object, std::string_view key, i64 value) {

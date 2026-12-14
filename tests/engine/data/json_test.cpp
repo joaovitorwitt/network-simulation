@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using engine::f64;
 using engine::i64;
@@ -183,6 +184,35 @@ TEST_CASE("written JSON reads back to the same values", "[data][json]") {
     const JsonValue read_points = engine::data::json_field(read_root, "points").value();
     const JsonValue read_point = engine::data::json_element(read_points, 0).value();
     CHECK(engine::data::json_get_number(read_point, "x").value() == -2.25);
+}
+
+TEST_CASE("json_object_keys lists keys in file order, repeats included", "[data][json]") {
+    const JsonDocument doc = parse(R"({"b": 1, "a": {"x": 2}, "b": 3, "list": []})");
+    const JsonValue root = engine::data::json_root(doc);
+
+    const Result<std::vector<std::string>> keys = engine::data::json_object_keys(root);
+
+    REQUIRE(keys.has_value());
+    CHECK(keys.value() == std::vector<std::string>{"b", "a", "b", "list"});
+    const Result<JsonValue> list = engine::data::json_field(root, "list");
+    REQUIRE(list.has_value());
+    CHECK(error_of(engine::data::json_object_keys(list.value())) ==
+          "test.json: list: expected an object, found an array");
+}
+
+TEST_CASE("json_set_float writes the shortest text of a float", "[data][json]") {
+    engine::data::JsonBuilder builder = engine::data::create_json_builder();
+    const engine::data::JsonObjectBuilder root = engine::data::json_builder_root(builder);
+    engine::data::json_set_float(root, "x", 0.1f);
+
+    const Result<std::string> text = engine::data::write_json(builder);
+
+    REQUIRE(text.has_value());
+    CHECK(text.value() == "{\n  \"x\": 0.1\n}\n");
+    const JsonDocument doc = parse(text.value());
+    const Result<f64> x = engine::data::json_get_number(engine::data::json_root(doc), "x");
+    REQUIRE(x.has_value());
+    CHECK(static_cast<float>(x.value()) == 0.1f);
 }
 
 TEST_CASE("numbers that are not finite cannot be written", "[data][json]") {

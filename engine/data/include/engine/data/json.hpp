@@ -40,6 +40,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/core/result.hpp"
 #include "engine/core/types.hpp"
@@ -102,6 +103,11 @@ struct JsonValue {
 // True if value is an object with this field (for optional fields).
 [[nodiscard]] bool json_has_field(const JsonValue& object, std::string_view key);
 
+// The keys of an object, in the order the file lists them; a key written twice
+// appears twice. For files that refuse unknown or repeated fields. Fails if
+// value is not an object.
+[[nodiscard]] core::Result<std::vector<std::string>> json_object_keys(const JsonValue& object);
+
 // The number of elements of an array. Fails if value is not an array.
 [[nodiscard]] core::Result<std::size_t> json_array_size(const JsonValue& array);
 
@@ -152,6 +158,9 @@ struct JsonArrayBuilder {
 // once per object: a repeated key is written twice, which JSON readers handle
 // differently.
 void json_set_number(JsonObjectBuilder object, std::string_view key, f64 value);
+// A float, written with the fewest digits that read back as the same float:
+// 0.1f is written 0.1, where json_set_number would write 0.10000000149011612.
+void json_set_float(JsonObjectBuilder object, std::string_view key, f32 value);
 void json_set_integer(JsonObjectBuilder object, std::string_view key, i64 value);
 void json_set_bool(JsonObjectBuilder object, std::string_view key, bool value);
 void json_set_string(JsonObjectBuilder object, std::string_view key, std::string_view value);
