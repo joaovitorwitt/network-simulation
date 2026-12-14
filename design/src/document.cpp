@@ -118,7 +118,7 @@ DeviceId add_host(Document& doc, Position position) {
     device.id = id;
     device.kind = DeviceKind::Host;
     device.name = first_free_host_name(doc);
-    device.interfaces.push_back({"eth0", interface_mac(id, 0)});
+    device.interfaces.push_back({"eth0", interface_mac(id, 0), std::nullopt});
 
     doc.network.devices.push_back(std::move(device));
     doc.positions[id] = position;

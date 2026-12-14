@@ -1,9 +1,11 @@
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,10 +14,13 @@ using netsim::DeviceConfig;
 using netsim::DeviceId;
 using netsim::DeviceKind;
 using netsim::has_errors;
+using netsim::Ipv4Address;
+using netsim::Ipv4Prefix;
 using netsim::LinkConfig;
 using netsim::LinkId;
 using netsim::LinkSpeed;
 using netsim::MacAddress;
+using netsim::make_ipv4_address;
 using netsim::NetworkConfig;
 using netsim::Problem;
 using netsim::ProblemKind;
@@ -34,7 +39,7 @@ DeviceConfig host(std::uint32_t id, std::string name, std::uint8_t mac_last_byte
     device.id = DeviceId{id};
     device.kind = DeviceKind::Host;
     device.name = std::move(name);
-    device.interfaces.push_back({"eth0", doc_mac(mac_last_byte)});
+    device.interfaces.push_back({"eth0", doc_mac(mac_last_byte), std::nullopt});
     return device;
 }
 
@@ -136,7 +141,7 @@ TEST_CASE("An interface used by two links is an error on the later link", "[netw
 TEST_CASE("A link with both ends on one device is an error", "[network_config]") {
     NetworkConfig config;
     DeviceConfig pc = host(1, "pc1", 0x01);
-    pc.interfaces.push_back({"eth1", doc_mac(0x02)});
+    pc.interfaces.push_back({"eth1", doc_mac(0x02), std::nullopt});
     config.devices.push_back(pc);
     LinkConfig loop = cable(1, 1, 1);
     loop.b.interface_index = 1;
@@ -196,4 +201,128 @@ TEST_CASE("Problems come out devices first, then links, in list order", "[networ
     CHECK(problems[2].kind == ProblemKind::MissingDevice);
     CHECK(problems[2].link == LinkId{1});
     CHECK(has_errors(problems));
+}
+
+// --- IPv4 settings --------------------------------------------------------------
+
+namespace {
+
+// RFC 5737 reserves 192.0.2.0/24 for documentation.
+constexpr netsim::Ipv4Address doc_ip(std::uint8_t last) {
+    return netsim::make_ipv4_address(192, 0, 2, last);
+}
+
+// two_hosts() with 192.0.2.1/24 and 192.0.2.2/24.
+NetworkConfig two_hosts_with_ipv4() {
+    NetworkConfig config = two_hosts();
+    config.devices[0].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(1), 24};
+    config.devices[1].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(2), 24};
+    return config;
+}
+
+// The problem pc2's address gets, set to `prefix`.
+std::vector<Problem> problems_with_address(Ipv4Prefix prefix) {
+    NetworkConfig config = two_hosts_with_ipv4();
+    config.devices[1].interfaces[0].ipv4 = prefix;
+    return validate(config);
+}
+
+} // namespace
+
+TEST_CASE("Hosts with IPv4 addresses, or without, have no problem", "[network_config]") {
+    CHECK(validate(two_hosts_with_ipv4()).empty());
+
+    NetworkConfig config = two_hosts_with_ipv4();
+    config.devices[0].interfaces[0].ipv4.reset();
+    config.devices[1].default_gateway = doc_ip(254);
+    CHECK(validate(config).empty());
+}
+
+TEST_CASE("A prefix longer than 32 is an error", "[network_config]") {
+    require_one_device_problem(problems_with_address({doc_ip(2), 33}),
+                               ProblemKind::Ipv4PrefixTooLong, 2);
+}
+
+TEST_CASE("An interface address of 0.0.0.0 is an error", "[network_config]") {
+    require_one_device_problem(problems_with_address({Ipv4Address{}, 8}),
+                               ProblemKind::Ipv4ZeroAddress, 2);
+}
+
+TEST_CASE("A loopback interface address is an error", "[network_config]") {
+    require_one_device_problem(problems_with_address({make_ipv4_address(127, 0, 0, 1), 8}),
+                               ProblemKind::Ipv4LoopbackAddress, 2);
+}
+
+TEST_CASE("A multicast interface address is an error", "[network_config]") {
+    require_one_device_problem(problems_with_address({make_ipv4_address(224, 0, 0, 251), 24}),
+                               ProblemKind::Ipv4MulticastAddress, 2);
+    require_one_device_problem(problems_with_address({make_ipv4_address(239, 1, 2, 3), 24}),
+                               ProblemKind::Ipv4MulticastAddress, 2);
+}
+
+TEST_CASE("A reserved interface address is an error", "[network_config]") {
+    require_one_device_problem(problems_with_address({make_ipv4_address(240, 0, 0, 1), 24}),
+                               ProblemKind::Ipv4ReservedAddress, 2);
+    require_one_device_problem(problems_with_address({make_ipv4_address(255, 255, 255, 255), 32}),
+                               ProblemKind::Ipv4ReservedAddress, 2);
+}
+
+TEST_CASE("A subnet's network address is an error on an interface", "[network_config]") {
+    require_one_device_problem(problems_with_address({doc_ip(0), 24}),
+                               ProblemKind::Ipv4NetworkAddress, 2);
+    require_one_device_problem(problems_with_address({doc_ip(4), 30}),
+                               ProblemKind::Ipv4NetworkAddress, 2);
+}
+
+TEST_CASE("A subnet's broadcast address is an error on an interface", "[network_config]") {
+    require_one_device_problem(problems_with_address({doc_ip(255), 24}),
+                               ProblemKind::Ipv4BroadcastAddress, 2);
+    require_one_device_problem(problems_with_address({doc_ip(7), 30}),
+                               ProblemKind::Ipv4BroadcastAddress, 2);
+}
+
+TEST_CASE("On a /31 or /32 every address is a host address", "[network_config]") {
+    // RFC 3021: a point-to-point link needs only two addresses, so a /31 uses
+    // both. A /32 is a single address.
+    NetworkConfig config = two_hosts_with_ipv4();
+    config.devices[0].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(0), 31};
+    config.devices[1].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(1), 31};
+    CHECK(validate(config).empty());
+    CHECK(problems_with_address({doc_ip(255), 32}).empty());
+}
+
+TEST_CASE("An IPv4 address used twice is a warning on the later interface", "[network_config]") {
+    // A different prefix length does not make it a different address.
+    const std::vector<Problem> problems = problems_with_address({doc_ip(1), 25});
+    require_one_device_problem(problems, ProblemKind::DuplicateIpv4Address, 2, Severity::Warning);
+    CHECK_FALSE(has_errors(problems));
+}
+
+TEST_CASE("A gateway outside every subnet of the device is a warning", "[network_config]") {
+    NetworkConfig config = two_hosts_with_ipv4();
+    config.devices[0].default_gateway = make_ipv4_address(198, 51, 100, 1);
+    const std::vector<Problem> problems = validate(config);
+    require_one_device_problem(problems, ProblemKind::GatewayOutsideSubnet, 1, Severity::Warning);
+    CHECK_FALSE(has_errors(problems));
+
+    // Without any address, no subnet contains the gateway.
+    config.devices[0].default_gateway = doc_ip(254);
+    config.devices[0].interfaces[0].ipv4.reset();
+    require_one_device_problem(validate(config), ProblemKind::GatewayOutsideSubnet, 1,
+                               Severity::Warning);
+}
+
+TEST_CASE("Within a device, addresses come after MAC addresses, then the gateway",
+          "[network_config]") {
+    NetworkConfig config = two_hosts_with_ipv4();
+    DeviceConfig& pc1 = config.devices[0];
+    pc1.default_gateway = make_ipv4_address(198, 51, 100, 1);
+    pc1.interfaces[0].ipv4 = Ipv4Prefix{make_ipv4_address(127, 0, 0, 1), 8};
+    pc1.interfaces[0].mac = MacAddress{};
+
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 3);
+    CHECK(problems[0].kind == ProblemKind::ZeroMacAddress);
+    CHECK(problems[1].kind == ProblemKind::Ipv4LoopbackAddress);
+    CHECK(problems[2].kind == ProblemKind::GatewayOutsideSubnet);
 }

@@ -24,6 +24,7 @@
 // These are plain data: nothing here checks itself when it is built. Call
 // validate() before running a network. They compare with ==, member by member.
 
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/sim_time.hpp>
 
@@ -55,10 +56,14 @@ enum class DeviceKind : std::uint8_t {
     Host,
 };
 
-// One network interface of a device: a port with its own MAC address.
+// One network interface of a device: a port with its own MAC address and, if
+// it is configured, an IPv4 address with the length of its subnet's prefix:
+// 192.0.2.1/24 is the address 192.0.2.1 on the subnet 192.0.2.0/24. As
+// `ip address add 192.0.2.1/24 dev eth0` does on Linux, one value gives both.
 struct InterfaceConfig {
     std::string name; // such as "eth0"
     MacAddress mac;
+    std::optional<Ipv4Prefix> ipv4; // empty: no IPv4 address
     friend bool operator==(const InterfaceConfig&, const InterfaceConfig&) = default;
 };
 
@@ -67,6 +72,9 @@ struct DeviceConfig {
     DeviceKind kind = DeviceKind::Host;
     std::string name; // shown to people; should be unique, must not be empty
     std::vector<InterfaceConfig> interfaces;
+    // Where to send packets for other subnets (the default route). Empty: the
+    // device reaches only the subnets of its own interfaces.
+    std::optional<Ipv4Address> default_gateway;
     friend bool operator==(const DeviceConfig&, const DeviceConfig&) = default;
 };
 
@@ -120,6 +128,16 @@ enum class ProblemKind : std::uint8_t {
     ZeroMacAddress,      // 00:00:00:00:00:00
     MulticastMacAddress, // a group address, which no interface may have as its own
     DuplicateMacAddress, // an earlier interface has the same MAC address
+    // IPv4 settings of an interface or a device
+    Ipv4PrefixTooLong,    // the prefix length is more than 32
+    Ipv4ZeroAddress,      // 0.0.0.0 means "this host" and is never assigned
+    Ipv4LoopbackAddress,  // 127.0.0.0/8 never leaves a host
+    Ipv4MulticastAddress, // 224.0.0.0/4 names a group, not one interface
+    Ipv4ReservedAddress,  // 240.0.0.0/4, with 255.255.255.255: never assigned
+    Ipv4NetworkAddress,   // the subnet's own address (prefix length 30 or less)
+    Ipv4BroadcastAddress, // the subnet's broadcast address (prefix length 30 or less)
+    DuplicateIpv4Address, // an earlier interface has the same address (a warning)
+    GatewayOutsideSubnet, // no interface's subnet contains the gateway (a warning)
     // Links
     DuplicateLinkId,        // an earlier link has the same id
     MissingDevice,          // an end names a device that does not exist
@@ -146,12 +164,19 @@ struct Problem {
 // Checks a network and returns everything wrong with it; an empty vector means
 // it can run. The order is fixed (ADR-0003): device problems first, then link
 // problems, each in the order of the lists. Within one device: its id, its
-// name, then each interface's MAC address. Within one link: its id, end a,
-// end b, then the use of its interfaces.
+// name, then each interface's MAC address and IPv4 address, then the gateway.
+// Within one link: its id, end a, end b, then the use of its interfaces.
 //
-// When two items clash (same id, same name, same MAC address, same interface),
-// the later one gets the problem: the earlier one came first and is kept. A
-// link that names a duplicated device id refers to the first device with it.
+// When two items clash (same id, same name, same MAC address, same IPv4
+// address, same interface), the later one gets the problem: the earlier one
+// came first and is kept. A link that names a duplicated device id refers to
+// the first device with it.
+//
+// A device without IPv4 addresses is valid: it just cannot send IP packets.
+// An IPv4 address gets at most one problem, the first of: prefix too long,
+// zero, loopback, multicast, reserved, network address, broadcast address,
+// duplicate. A /31 or /32 has no network or broadcast address to avoid
+// (RFC 3021). The gateway is only checked against the subnets.
 [[nodiscard]] std::vector<Problem> validate(const NetworkConfig& config);
 
 // True when at least one problem is an error, so the network cannot run.

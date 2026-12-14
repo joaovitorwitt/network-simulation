@@ -1,6 +1,8 @@
 #include <netsim/assert.hpp>
 #include <netsim/ethernet.hpp>
 #include <netsim/event_queue.hpp>
+#include <netsim/host.hpp>
+#include <netsim/ipv4.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
@@ -101,7 +103,9 @@ void start_transmission(Simulation& simulation, std::size_t link, Direction dire
     schedule(simulation.events, free_again, detail::SimEvent{SenderFreeEvent{link, direction}});
 }
 
-void handle(Simulation& simulation, SendFrameEvent& send) {
+// A device hands a frame to one of its interfaces: it goes on the cable now,
+// waits in the queue, or is dropped.
+void send_frame(Simulation& simulation, SendFrameEvent& send) {
     const std::optional<Attachment> attachment =
         simulation.devices[send.device].attachments[send.interface_index];
     if (!attachment) {
@@ -121,6 +125,41 @@ void handle(Simulation& simulation, SendFrameEvent& send) {
         return;
     }
     record_drop(simulation, send, attachment, TransmissionOutcome::DroppedQueueFull);
+}
+
+// Does what a host asked for, in the order it asked.
+void carry_out(Simulation& simulation, std::size_t device, detail::HostActions& actions) {
+    for (detail::FrameToSend& frame : actions.frames) {
+        SendFrameEvent send{device, frame.interface_index, std::move(frame.frame)};
+        send_frame(simulation, send);
+    }
+    for (const detail::TimerToSet& timer : actions.timers) {
+        const detail::HostTimerEvent event{device, timer.timer};
+        schedule(simulation.events, timer.time, detail::SimEvent{event});
+    }
+    for (SendFailure& failure : actions.failures) {
+        simulation.failures.push_back(std::move(failure));
+    }
+}
+
+void handle(Simulation& simulation, SendFrameEvent& send) {
+    send_frame(simulation, send);
+}
+
+void handle(Simulation& simulation, const detail::SendIpv4Event& send) {
+    detail::HostActions actions;
+    detail::host_send_ipv4(simulation.devices[send.device].host,
+                           simulation.config.devices[send.device], current_time(simulation.events),
+                           send.destination, send.protocol, send.payload, actions);
+    carry_out(simulation, send.device, actions);
+}
+
+void handle(Simulation& simulation, const detail::HostTimerEvent& timer) {
+    detail::HostActions actions;
+    detail::host_timer(simulation.devices[timer.device].host,
+                       simulation.config.devices[timer.device], current_time(simulation.events),
+                       timer.timer, actions);
+    carry_out(simulation, timer.device, actions);
 }
 
 void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
@@ -146,16 +185,26 @@ void handle(Simulation& simulation, const ArrivalEvent& arrival) {
     const MacAddress own =
         simulation.config.devices[device].interfaces[receiver.interface_index].mac;
 
-    const Transmission& t = simulation.record[arrival.transmission];
-    const Result<EthernetFrame> frame = parse_ethernet_frame(t.frame);
-    if (!frame) {
-        return; // a malformed frame is not accepted
-    }
-    const MacAddress destination = frame.value().header.destination;
-    // Broadcast is a multicast address too; it is named for clarity.
-    if (destination == own || is_broadcast(destination) || is_multicast(destination)) {
+    detail::HostActions actions;
+    {
+        // The frame is read in place. The host only appends to `actions`, so
+        // the record does not change while `t` refers into it.
+        const Transmission& t = simulation.record[arrival.transmission];
+        const Result<EthernetFrame> frame = parse_ethernet_frame(t.frame);
+        if (!frame) {
+            return; // a malformed frame is not accepted
+        }
+        const MacAddress destination = frame.value().header.destination;
+        // Broadcast is a multicast address too; it is named for clarity.
+        if (destination != own && !is_broadcast(destination) && !is_multicast(destination)) {
+            return;
+        }
         ++simulation.devices[device].accepted_frames;
+        detail::host_receive_frame(
+            simulation.devices[device].host, simulation.config.devices[device],
+            current_time(simulation.events), receiver.interface_index, t.frame, actions);
     }
+    carry_out(simulation, device, actions);
 }
 
 // Runs the next event. There must be one.
@@ -167,7 +216,61 @@ void process_next(Simulation& simulation) {
         handle(simulation, *sender_free);
     } else if (const auto* arrival = std::get_if<ArrivalEvent>(&event.payload)) {
         handle(simulation, *arrival);
+    } else if (const auto* send_ipv4 = std::get_if<detail::SendIpv4Event>(&event.payload)) {
+        handle(simulation, *send_ipv4);
+    } else if (const auto* timer = std::get_if<detail::HostTimerEvent>(&event.payload)) {
+        handle(simulation, *timer);
     }
+}
+
+Result<std::size_t> device_index(const Simulation& simulation, DeviceId id) {
+    const std::optional<std::size_t> device = find_device(simulation.config, id);
+    if (!device) {
+        return Error{"device " + std::to_string(id.value) + " does not exist"};
+    }
+    return *device;
+}
+
+Result<void> schedule_test_frame(Simulation& simulation, SimTime time, const SendTestFrame& send) {
+    const Result<std::size_t> device = device_index(simulation, send.device);
+    if (!device) {
+        return device.error();
+    }
+    const DeviceConfig& config = simulation.config.devices[device.value()];
+    if (send.interface_index >= config.interfaces.size()) {
+        const std::string message = "device " + std::to_string(send.device.value) +
+                                    " has no interface " + std::to_string(send.interface_index);
+        return Error{message};
+    }
+
+    EthernetHeader header;
+    header.destination = send.destination;
+    header.source = config.interfaces[send.interface_index].mac;
+    header.ether_type = EtherTypeLocalExperimental1;
+    Result<std::vector<std::uint8_t>> frame = build_ethernet_frame(header, send.payload);
+    if (!frame) {
+        return frame.error();
+    }
+    SendFrameEvent event{device.value(), send.interface_index, std::move(frame.value())};
+    schedule(simulation.events, time, detail::SimEvent{std::move(event)});
+    return ok();
+}
+
+Result<void> schedule_ipv4_packet(Simulation& simulation, SimTime time,
+                                  const SendIpv4Packet& send) {
+    const Result<std::size_t> device = device_index(simulation, send.device);
+    if (!device) {
+        return device.error();
+    }
+    constexpr std::size_t MaxPayload = Ipv4MaxPacketSize - Ipv4HeaderSize;
+    if (send.payload.size() > MaxPayload) {
+        const std::string message = "an IPv4 payload of " + std::to_string(send.payload.size()) +
+                                    " bytes is longer than 1480 bytes";
+        return Error{message};
+    }
+    detail::SendIpv4Event event{device.value(), send.destination, send.protocol, send.payload};
+    schedule(simulation.events, time, detail::SimEvent{std::move(event)});
+    return ok();
 }
 
 } // namespace
@@ -219,34 +322,13 @@ Result<void> schedule_command(Simulation& simulation, SimTime time, const Comman
         return Error{message};
     }
 
-    // The only kind of command so far.
-    const auto* send_ptr = std::get_if<SendTestFrame>(&command);
-    if (send_ptr == nullptr) {
-        return Error{"unknown command"};
+    if (const auto* send_test = std::get_if<SendTestFrame>(&command)) {
+        return schedule_test_frame(simulation, time, *send_test);
     }
-    const SendTestFrame& send = *send_ptr;
-    const std::optional<std::size_t> device = find_device(simulation.config, send.device);
-    if (!device) {
-        return Error{"device " + std::to_string(send.device.value) + " does not exist"};
+    if (const auto* send_ipv4 = std::get_if<SendIpv4Packet>(&command)) {
+        return schedule_ipv4_packet(simulation, time, *send_ipv4);
     }
-    const DeviceConfig& config = simulation.config.devices[*device];
-    if (send.interface_index >= config.interfaces.size()) {
-        const std::string message = "device " + std::to_string(send.device.value) +
-                                    " has no interface " + std::to_string(send.interface_index);
-        return Error{message};
-    }
-
-    EthernetHeader header;
-    header.destination = send.destination;
-    header.source = config.interfaces[send.interface_index].mac;
-    header.ether_type = EtherTypeLocalExperimental1;
-    Result<std::vector<std::uint8_t>> frame = build_ethernet_frame(header, send.payload);
-    if (!frame) {
-        return frame.error();
-    }
-    SendFrameEvent event{*device, send.interface_index, std::move(frame.value())};
-    schedule(simulation.events, time, detail::SimEvent{std::move(event)});
-    return ok();
+    return Error{"unknown command"};
 }
 
 AdvanceResult advance_until(Simulation& simulation, SimTime time, std::uint64_t event_budget) {
@@ -294,6 +376,26 @@ std::optional<std::uint64_t> accepted_frame_count(const Simulation& simulation, 
         return std::nullopt;
     }
     return simulation.devices[*index].accepted_frames;
+}
+
+std::span<const SendFailure> send_failures(const Simulation& simulation) {
+    return simulation.failures;
+}
+
+std::optional<std::span<const ArpEntry>> arp_cache(const Simulation& simulation, DeviceId device) {
+    const std::optional<std::size_t> index = find_device(simulation.config, device);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    return std::span<const ArpEntry>{simulation.devices[*index].host.arp_cache};
+}
+
+std::optional<HostCounters> host_counters(const Simulation& simulation, DeviceId device) {
+    const std::optional<std::size_t> index = find_device(simulation.config, device);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    return simulation.devices[*index].host.counters;
 }
 
 } // namespace netsim

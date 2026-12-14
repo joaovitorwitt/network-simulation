@@ -7,6 +7,7 @@ target_sources(netsim_core PRIVATE
     src/bytes.cpp
     src/checksum.cpp
     src/ethernet.cpp
+    src/host.cpp
     src/icmp.cpp
     src/ipv4.cpp
     src/ipv4_address.cpp

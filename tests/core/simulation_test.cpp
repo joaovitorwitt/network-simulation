@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -58,7 +59,7 @@ DeviceConfig host(std::uint32_t id, std::string name, MacAddress mac) {
     device.id = DeviceId{id};
     device.kind = DeviceKind::Host;
     device.name = std::move(name);
-    device.interfaces.push_back({"eth0", mac});
+    device.interfaces.push_back({"eth0", mac, std::nullopt});
     return device;
 }
 
@@ -232,7 +233,7 @@ TEST_CASE("a queue of capacity 0 drops every frame that finds the sender busy", 
 
 TEST_CASE("a frame sent on an interface without a cable is dropped", "[simulation]") {
     NetworkConfig config = two_hosts();
-    config.devices[0].interfaces.push_back({"eth1", doc_mac(0x11)});
+    config.devices[0].interfaces.push_back({"eth1", doc_mac(0x11), std::nullopt});
     Simulation sim = start(config);
     send_at(sim, 5, SendTestFrame{DeviceId{1}, 1, Pc2Mac, {}});
     advance_until(sim, 10, Unlimited);

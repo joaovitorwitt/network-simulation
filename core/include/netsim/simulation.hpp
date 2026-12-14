@@ -33,6 +33,8 @@
 // which the editor animates, the inspector shows and the pcap export writes.
 
 #include <netsim/event_queue.hpp>
+#include <netsim/host.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
@@ -60,8 +62,19 @@ struct SendTestFrame {
     std::vector<std::uint8_t> payload; // at most 1500 bytes
 };
 
+// Sends an IPv4 packet from a host, as a program on it would through a raw
+// socket: the host chooses the interface and the source address, resolves
+// the next hop with ARP and fills in the header (host.hpp). A failure is
+// reported in send_failures(), at the time the command runs.
+struct SendIpv4Packet {
+    DeviceId device;
+    Ipv4Address destination;
+    std::uint8_t protocol = 0;         // such as Ipv4ProtocolIcmp
+    std::vector<std::uint8_t> payload; // at most 1480 bytes: 1500 with the header
+};
+
 // Something a user does during a run. More kinds (such as a ping) come later.
-using Command = std::variant<SendTestFrame>;
+using Command = std::variant<SendTestFrame, SendIpv4Packet>;
 
 // --- The record ---------------------------------------------------------------
 
@@ -125,7 +138,22 @@ struct ArrivalEvent {
     Direction direction = Direction::AToB;
 };
 
-using SimEvent = std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent>;
+// A SendIpv4Packet command whose time has come.
+struct SendIpv4Event {
+    std::size_t device = 0; // index in config.devices
+    Ipv4Address destination;
+    std::uint8_t protocol = 0;
+    std::vector<std::uint8_t> payload;
+};
+
+// A timer that a host set (host.hpp).
+struct HostTimerEvent {
+    std::size_t device = 0; // index in config.devices
+    HostTimer timer;
+};
+
+using SimEvent =
+    std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent, SendIpv4Event, HostTimerEvent>;
 
 // One direction of a link: the sending end's state.
 struct Channel {
@@ -150,6 +178,7 @@ struct DeviceState {
     // One entry per interface, empty when no cable is attached.
     std::vector<std::optional<Attachment>> attachments;
     std::uint64_t accepted_frames = 0;
+    HostState host; // every device is a host for now
 };
 
 } // namespace detail
@@ -160,6 +189,7 @@ struct Simulation {
     std::vector<detail::LinkState> links;     // parallel to config.links
     EventQueue<detail::SimEvent> events;
     std::vector<Transmission> record;
+    std::vector<SendFailure> failures; // in the order they happened
 };
 
 // --- Running ------------------------------------------------------------------
@@ -170,7 +200,8 @@ struct Simulation {
 
 // Schedules a command to run at `time`. Fails when `time` is before the current
 // time, when the device or the interface does not exist, or when the payload
-// is longer than 1500 bytes.
+// is too long: 1500 bytes for a test frame, 1480 for an IPv4 packet. Whether
+// a packet can reach its destination is only known when it runs.
 [[nodiscard]] Result<void> schedule_command(Simulation& simulation, SimTime time,
                                             const Command& command);
 
@@ -202,5 +233,19 @@ bool step(Simulation& simulation);
 // ignores the others. Empty when the device is not in the network.
 [[nodiscard]] std::optional<std::uint64_t> accepted_frame_count(const Simulation& simulation,
                                                                 DeviceId device);
+
+// Packets that hosts could not send, in the order it happened. The span is
+// valid until the simulation changes.
+[[nodiscard]] std::span<const SendFailure> send_failures(const Simulation& simulation);
+
+// A host's ARP cache, sorted by interface and then by address, for the editor
+// to show. Empty when the device is not in the network. The span is valid
+// until the simulation changes.
+[[nodiscard]] std::optional<std::span<const ArpEntry>> arp_cache(const Simulation& simulation,
+                                                                 DeviceId device);
+
+// What a host counted. Empty when the device is not in the network.
+[[nodiscard]] std::optional<HostCounters> host_counters(const Simulation& simulation,
+                                                        DeviceId device);
 
 } // namespace netsim
