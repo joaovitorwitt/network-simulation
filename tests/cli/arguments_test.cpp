@@ -85,8 +85,10 @@ TEST_CASE("each run option is read", "[cli][arguments]") {
         CHECK(parsed.value().run.pcap_path == "out.pcap");
     }
     SECTION("options may come before the design file, in any order") {
-        const netsim::Result<Arguments> parsed = parse({"run", "--pcap", "out.pcap", "--count", "2",
-                                                        "--ping", "PC-1", "10.0.0.1", "lab.json"});
+        const std::vector<std::string_view> args{
+            "run", "--pcap", "out.pcap", "--count", "2", "--ping", "PC-1", "10.0.0.1", "lab.json",
+        };
+        const netsim::Result<Arguments> parsed = parse_arguments(args);
         REQUIRE(parsed);
         const netsim::cli::RunOptions& run = parsed.value().run;
         CHECK(run.design_path == "lab.json");
@@ -134,9 +136,9 @@ TEST_CASE("run refuses what makes no sense", "[cli][arguments]") {
 }
 
 TEST_CASE("the help names every option", "[cli][arguments]") {
-    const std::string help = netsim::cli::help_text();
+    const std::string_view help = netsim::cli::help_text();
     for (const std::string_view option : {"run", "--ping", "--count", "--pcap", "--version"}) {
         INFO("option: " << option);
-        CHECK(help.find(option) != std::string::npos);
+        CHECK(help.find(option) != std::string_view::npos);
     }
 }

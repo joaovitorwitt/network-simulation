@@ -69,7 +69,7 @@ struct Arguments {
 [[nodiscard]] Result<Arguments> parse_arguments(std::span<const std::string_view> args);
 
 // What --help prints.
-[[nodiscard]] std::string help_text();
+[[nodiscard]] std::string_view help_text();
 
 // What --version prints: "netsim 0.1.0".
 [[nodiscard]] std::string version_text();

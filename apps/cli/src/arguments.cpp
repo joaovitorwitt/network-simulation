@@ -18,7 +18,7 @@ namespace netsim::cli {
 namespace {
 
 bool is_option(std::string_view arg) {
-    return arg.starts_with("-");
+    return arg.starts_with('-');
 }
 
 // The value after an option, at args[index]. A missing value, or one that is
@@ -163,7 +163,7 @@ Result<Arguments> parse_arguments(std::span<const std::string_view> args) {
     return Error{message};
 }
 
-std::string help_text() {
+std::string_view help_text() {
     return "Usage:\n"
            "  netsim run <design.json> [--ping <from> <address>] [--count <n>] [--pcap <file>]\n"
            "  netsim --help\n"

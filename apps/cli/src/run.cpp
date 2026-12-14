@@ -324,7 +324,7 @@ RunReport run_design(const design::Document& doc, const RunOptions& options) {
 
     // One event at a time, so the run stops the moment the ping is done: the
     // ARP cache would otherwise keep timers going for a while.
-    const auto ping_done = [&sim, &pinger]() {
+    const auto ping_done = [&sim, &pinger] {
         const PingRun* run = first_ping(sim, pinger);
         return run != nullptr && finished(*run);
     };
