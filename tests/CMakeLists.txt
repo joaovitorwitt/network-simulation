@@ -28,6 +28,7 @@ add_executable(netsim_tests
     core/ipv4_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
+    core/pcap_test.cpp
     core/ping_test.cpp
     core/result_test.cpp
     core/simulation_test.cpp
@@ -45,6 +46,63 @@ if(EMSCRIPTEN)
     target_link_options(netsim_tests PRIVATE -sNODERAWFS=1)
 endif()
 catch_discover_tests(netsim_tests)
+
+# --- tshark checks -------------------------------------------------------------
+# Our pcap files opened by the real Wireshark (tshark, its command-line version):
+# write_test_captures writes them, tools/check-capture-with-tshark.cmake checks
+# each one. Skipped (not failed) when tshark is not installed, unless
+# NETSIM_REQUIRE_TSHARK is on, as in CI. No tshark in WebAssembly.
+if(NOT EMSCRIPTEN)
+    find_program(NETSIM_TSHARK tshark DOC "tshark, for the pcap tests")
+    if(NETSIM_REQUIRE_TSHARK AND NOT NETSIM_TSHARK)
+        message(FATAL_ERROR "NETSIM_REQUIRE_TSHARK is on, but tshark was not found")
+    endif()
+
+    add_executable(write_test_captures tshark/write_test_captures.cpp)
+    target_link_libraries(write_test_captures PRIVATE netsim::core)
+    netsim_set_test_options(write_test_captures)
+
+    # A fixture: CTest runs it before every test that requires test_captures.
+    set(NETSIM_CAPTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/captures")
+    file(MAKE_DIRECTORY "${NETSIM_CAPTURE_DIR}")
+    add_test(NAME tshark_write_test_captures COMMAND write_test_captures "${NETSIM_CAPTURE_DIR}")
+    set_tests_properties(tshark_write_test_captures PROPERTIES FIXTURES_SETUP test_captures)
+
+    # Adds a CTest test that checks one pcap file with tshark:
+    #
+    #     netsim_add_tshark_test(NAME n CAPTURE path FRAMES n [PROBLEMS n] [FIXTURE f])
+    #
+    # FRAMES is how many frames the file must hold; PROBLEMS how many of them
+    # must have a problem (0 by default; more to prove a broken file is noticed).
+    # FIXTURE names the CTest fixture that creates the file, if any.
+    function(netsim_add_tshark_test)
+        cmake_parse_arguments(PARSE_ARGV 0 arg "" "NAME;CAPTURE;FRAMES;PROBLEMS;FIXTURE" "")
+        if(NOT DEFINED arg_PROBLEMS)
+            set(arg_PROBLEMS 0)
+        endif()
+        add_test(NAME "tshark_${arg_NAME}"
+                 COMMAND "${CMAKE_COMMAND}" "-DTSHARK=${NETSIM_TSHARK}"
+                         "-DCAPTURE=${arg_CAPTURE}" "-DFRAMES=${arg_FRAMES}"
+                         "-DPROBLEMS=${arg_PROBLEMS}"
+                         -P "${PROJECT_SOURCE_DIR}/tools/check-capture-with-tshark.cmake")
+        set_tests_properties("tshark_${arg_NAME}" PROPERTIES
+            SKIP_REGULAR_EXPRESSION "SKIPPED: tshark not found")
+        if(DEFINED arg_FIXTURE)
+            set_tests_properties("tshark_${arg_NAME}" PROPERTIES FIXTURES_REQUIRED "${arg_FIXTURE}")
+        endif()
+    endfunction()
+
+    # Two ARP frames, then 4 echo requests and their 4 replies.
+    netsim_add_tshark_test(NAME ping CAPTURE "${NETSIM_CAPTURE_DIR}/ping.pcap"
+                           FRAMES 10 FIXTURE test_captures)
+    # A broken checksum must be noticed, or the test above proves nothing.
+    netsim_add_tshark_test(NAME bad_ip_checksum
+                           CAPTURE "${NETSIM_CAPTURE_DIR}/ping-bad-ip-checksum.pcap"
+                           FRAMES 10 PROBLEMS 1 FIXTURE test_captures)
+    netsim_add_tshark_test(NAME bad_icmp_checksum
+                           CAPTURE "${NETSIM_CAPTURE_DIR}/ping-bad-icmp-checksum.pcap"
+                           FRAMES 10 PROBLEMS 1 FIXTURE test_captures)
+endif()
 
 # --- design_tests ------------------------------------------------------------
 # The design document (design/). No window, so it runs everywhere netsim_tests
