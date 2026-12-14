@@ -14,6 +14,7 @@
 //     SimTime byte_time = 80 * Nanosecond;
 
 #include <cstdint>
+#include <string>
 
 namespace netsim {
 
@@ -23,5 +24,9 @@ inline constexpr SimTime Nanosecond = 1;
 inline constexpr SimTime Microsecond = 1'000 * Nanosecond;
 inline constexpr SimTime Millisecond = 1'000 * Microsecond;
 inline constexpr SimTime Second = 1'000 * Millisecond;
+
+// A time as seconds with nine decimals, as Wireshark shows it: 1234 ns is
+// "0.000001234". Integer arithmetic only, so every platform prints the same.
+[[nodiscard]] std::string format_seconds(SimTime time);
 
 } // namespace netsim

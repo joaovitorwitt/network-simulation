@@ -280,11 +280,7 @@ TEST_CASE("speed steps go from 100 ns/s to real time, about doubling", "[designe
     CHECK(designer::speed_step_index(designer::MaxSpeed) == steps.size() - 1);
 }
 
-TEST_CASE("times and speeds are formatted for people", "[designer][run]") {
-    CHECK(designer::format_seconds(0) == "0.000000000");
-    CHECK(designer::format_seconds(1234) == "0.000001234");
-    CHECK(designer::format_seconds((3 * netsim::Second) + 5) == "3.000000005");
-
+TEST_CASE("speeds are formatted for people", "[designer][run]") {
     CHECK(designer::format_speed(100) == "100 ns/s");
     CHECK(designer::format_speed(Microsecond) == "1 us/s");
     CHECK(designer::format_speed(500 * Microsecond) == "500 us/s");
