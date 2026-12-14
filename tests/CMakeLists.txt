@@ -20,6 +20,7 @@ add_executable(netsim_tests
     core/arp_test.cpp
     core/bytes_test.cpp
     core/checksum_test.cpp
+    core/dissect_test.cpp
     core/ethernet_test.cpp
     core/host_test.cpp
     core/icmp_test.cpp
