@@ -23,6 +23,7 @@ add_executable(netsim_tests
     core/ethernet_test.cpp
     core/event_queue_test.cpp
     core/ipv4_address_test.cpp
+    core/ipv4_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
     core/result_test.cpp
