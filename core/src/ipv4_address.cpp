@@ -52,8 +52,11 @@ Result<unsigned> read_decimal(std::string_view digits, std::string_view name, un
     // Only digits now, so the one way from_chars can fail is a number too
     // large for unsigned (such as 99999999999): that is above max too.
     unsigned value = 0;
-    const char* const last = digits.data() + digits.size();
-    const std::from_chars_result read = std::from_chars(digits.data(), last, value);
+    // from_chars takes a [first, last) range, not a null-terminated string, so
+    // a string_view (which has no '\0' at the end) is safe to pass this way.
+    const char* const first = digits.data();
+    const char* const last = first + digits.size();
+    const std::from_chars_result read = std::from_chars(first, last, value);
     if ((read.ec != std::errc{}) || (value > max)) {
         const std::string reason = std::string{name} + " must be between 0 and " +
                                    std::to_string(max) + ", found " + std::string{digits};
