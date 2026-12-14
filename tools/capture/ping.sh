@@ -63,6 +63,10 @@ setup_host() {
 setup_host "$ns_a" veth-a 00:00:5e:00:53:01 192.0.2.1/24
 setup_host "$ns_b" veth-b 00:00:5e:00:53:02 192.0.2.2/24
 
+# tcpdump needs its interface up. With the other end still down, the cable
+# has no carrier and nothing crosses it yet.
+ip -n "$ns_a" link set veth-a up
+
 # -U writes each packet at once, -s 0 keeps whole frames, nanosecond times
 # like ours. tcpdump runs as root here, so it does not drop privileges.
 ip netns exec "$ns_a" tcpdump -i veth-a -U -s 0 --time-stamp-precision=nano \
@@ -75,8 +79,7 @@ for _ in $(seq 50); do
 done
 grep -q "listening on" "$output.log" || { cat "$output.log" >&2; exit 1; }
 
-# The cable comes up only now, so the capture starts from silence.
-ip -n "$ns_a" link set veth-a up
+# The cable gets its carrier only now, so the capture starts from silence.
 ip -n "$ns_b" link set veth-b up
 sleep 1
 
