@@ -127,6 +127,14 @@ folder or a font has no license entry in `THIRD_PARTY_NOTICES.txt`. The "WebAsse
 installs the pinned emsdk (cached), then configures, builds and tests the `emscripten`
 preset, so `netsim_tests` and `design_tests` run in Node.js.
 
+The Linux GCC job also installs `tshark`, Wireshark's command-line version, and configures
+with `NETSIM_REQUIRE_TSHARK=ON`, so the `tshark_*` tests run there and are never skipped.
+`write_test_captures` writes pcap files from simulated runs, and
+`tools/check-capture-with-tshark.cmake` opens each one with `tshark`: the right number of
+frames, none malformed, every checksum correct. Files with a deliberately broken checksum
+prove the check notices one. Elsewhere these tests are skipped when `tshark` is not on the
+`PATH`. To check another file, call `netsim_add_tshark_test()` in `tests/CMakeLists.txt`.
+
 The `quality` job ("Format and clang-tidy", Ubuntu 24.04) checks the code in `core/`, `design/`,
 `engine/`, `apps/` and `tests/`; the workflow lists those folders once, in `LINT_DIRS`.
 It runs `clang-format --dry-run -Werror` on every `.cpp` and `.hpp` file, then configures

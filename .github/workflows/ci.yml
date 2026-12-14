@@ -36,7 +36,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux GCC, os: ubuntu-24.04, cc: gcc, cxx: g++ }
+          # tshark only in one job: enough to prove Wireshark reads our pcap files.
+          - { name: Linux GCC, os: ubuntu-24.04, cc: gcc, cxx: g++, tshark: true }
           - { name: Linux Clang, os: ubuntu-24.04, cc: clang, cxx: clang++ }
           - { name: Windows MSVC, os: windows-2025, cc: cl, cxx: cl }
 
@@ -58,6 +59,14 @@ jobs:
       - name: Make ASLR compatible with ASan (Linux)
         if: runner.os == 'Linux'
         run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # Wireshark's command-line version, for the pcap tests (tests/CMakeLists.txt).
+      # Noninteractive: the package asks whether non-root users may capture.
+      - name: Install tshark
+        if: matrix.tshark
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tshark
+          tshark --version
 
       - name: Install Ninja (Windows)
         if: runner.os == 'Windows'
@@ -83,8 +92,9 @@ jobs:
           path: .deps/*-tmp
           key: deps-${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
+      # NETSIM_REQUIRE_TSHARK: the tshark tests must run here, never be skipped.
       - name: Configure
-        run: cmake --preset ci ${{ env.DEPS_ARGS }}
+        run: cmake --preset ci ${{ env.DEPS_ARGS }} ${{ matrix.tshark && '-DNETSIM_REQUIRE_TSHARK=ON' || '' }}
 
       - name: Build
         run: cmake --build --preset ci
