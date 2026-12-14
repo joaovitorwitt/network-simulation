@@ -5,6 +5,7 @@
 #include <netsim/design/document.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/simulation.hpp>
 
 #include <imgui.h>
 
@@ -16,6 +17,7 @@
 #include <utility>
 
 #include "canvas_view.hpp"
+#include "run_session.hpp"
 
 namespace netsim::designer {
 
@@ -34,6 +36,11 @@ constexpr float GridCoarsening = 5.0f;
 constexpr float NameFontSize = 16.0f;
 constexpr float HostRounding = 6.0f;
 constexpr float LinkThickness = 2.0f;
+// A frame on a cable: a small rectangle with its number next to it.
+constexpr float FrameWidth = 22.0f;
+constexpr float FrameHeight = 14.0f;
+constexpr float FrameRounding = 3.0f;
+constexpr float FrameFontSize = 13.0f;
 
 // A click this close to a link selects it, in screen pixels: a thin line must
 // stay easy to hit at any zoom.
@@ -52,6 +59,9 @@ constexpr ImVec4 TextColor{0.95f, 0.95f, 0.95f, 1.0f};
 constexpr ImVec4 HoverColor{0.85f, 0.88f, 0.95f, 1.0f};
 constexpr ImVec4 SelectionColor{1.00f, 0.75f, 0.25f, 1.0f};
 constexpr ImVec4 CableColor{0.40f, 0.85f, 0.50f, 1.0f};
+constexpr ImVec4 FrameColor{0.35f, 0.80f, 0.95f, 1.0f};
+constexpr ImVec4 FrameBorderColor{0.05f, 0.20f, 0.30f, 1.0f};
+constexpr ImVec4 RunNoticeColor{0.95f, 0.80f, 0.35f, 1.0f};
 
 ImU32 to_u32(const ImVec4& color) {
     return ImGui::ColorConvertFloat4ToU32(color);
@@ -90,8 +100,11 @@ void set_error(StatusMessage& status, std::string text) {
 
 // --- Toolbar -----------------------------------------------------------------
 
-void draw_toolbar(CanvasState& state) {
+void draw_toolbar(CanvasState& state, bool editing) {
     const Tool before = state.tool;
+    // During a run the design cannot change (ADR-0009): the tools are shown,
+    // greyed out.
+    ImGui::BeginDisabled(!editing);
     if (ImGui::RadioButton("Select", state.tool == Tool::Select)) {
         state.tool = Tool::Select;
     }
@@ -103,12 +116,17 @@ void draw_toolbar(CanvasState& state) {
     if (ImGui::RadioButton("Cable", state.tool == Tool::Cable)) {
         state.tool = Tool::Cable;
     }
+    ImGui::EndDisabled();
     if (state.tool != before) {
         // A half-made cable does not survive a change of tool.
         state.cable_start.reset();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("|  Zoom %ld%%", std::lround(state.camera.zoom * 100.0f));
+    if (!editing) {
+        ImGui::SameLine();
+        ImGui::TextColored(RunNoticeColor, "|  Run mode: editing is off. Stop the run to edit.");
+    }
 }
 
 // --- Input -------------------------------------------------------------------
@@ -142,9 +160,14 @@ void handle_cable_click(design::Document& doc, CanvasState& state, const Item& h
                "Connected " + device_name(doc, from) + " to " + device_name(doc, hit.device));
 }
 
-// A left click on the canvas (not a pan), according to the tool.
+// A left click on the canvas (not a pan), according to the tool. While not
+// editing (a run), a click only selects.
 void handle_left_click(design::Document& doc, CanvasState& state, Vec2 mouse_world,
-                       float link_tolerance, StatusMessage& status) {
+                       float link_tolerance, bool editing, StatusMessage& status) {
+    if (!editing) {
+        state.selection = hit_test(doc, mouse_world, link_tolerance);
+        return;
+    }
     switch (state.tool) {
         case Tool::Select: {
             state.selection = hit_test(doc, mouse_world, link_tolerance);
@@ -214,7 +237,7 @@ void handle_escape(CanvasState& state, StatusMessage& status) {
     }
 }
 
-void handle_input(design::Document& doc, CanvasState& state, const Canvas& canvas,
+void handle_input(design::Document& doc, CanvasState& state, const Canvas& canvas, bool editing,
                   bool keyboard_free, StatusMessage& status) {
     const ImGuiIO& io = ImGui::GetIO();
     const bool hovered = ImGui::IsItemHovered();
@@ -236,7 +259,7 @@ void handle_input(design::Document& doc, CanvasState& state, const Canvas& canva
         if (ImGui::IsKeyDown(ImGuiKey_Space)) {
             state.drag = Drag::Pan;
         } else {
-            handle_left_click(doc, state, mouse_world, link_tolerance, status);
+            handle_left_click(doc, state, mouse_world, link_tolerance, editing, status);
         }
     }
 
@@ -264,11 +287,15 @@ void handle_input(design::Document& doc, CanvasState& state, const Canvas& canva
 
     // Shortcuts, only when this panel has focus and no widget uses the keys.
     if (keyboard_free && ImGui::IsWindowFocused()) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+        if (editing && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
             delete_selection(doc, state, status);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            handle_escape(state, status);
+            if (editing) {
+                handle_escape(state, status);
+            } else {
+                state.selection = Item{};
+            }
         }
     }
 }
@@ -386,10 +413,47 @@ void draw_pending_cable(ImDrawList& draw_list, const Canvas& canvas, const desig
                       std::max(LinkThickness * canvas.camera.zoom, 1.0f));
 }
 
+// Every frame on a cable at the run's current time, over the cables and the
+// hosts, each with its number (as in the Frames panel) next to it.
+void draw_frames(ImDrawList& draw_list, const Canvas& canvas, const design::Document& doc,
+                 const RunSession& run) {
+    const float zoom = canvas.camera.zoom;
+    const Vec2 half_size{FrameWidth / 2.0f, FrameHeight / 2.0f};
+    ImFont* font = ImGui::GetFont();
+    for (const FrameInFlight& frame : frames_in_flight(run)) {
+        // The run's copy of the network has the same links as the document:
+        // the design cannot change during a run.
+        const LinkConfig* link = design::find_link(doc, frame.link);
+        if (link == nullptr) {
+            continue;
+        }
+        const bool a_to_b = (frame.direction == Direction::AToB);
+        const auto from = doc.positions.find(a_to_b ? link->a.device : link->b.device);
+        const auto to = doc.positions.find(a_to_b ? link->b.device : link->a.device);
+        if ((from == doc.positions.end()) || (to == doc.positions.end())) {
+            continue;
+        }
+        const Vec2 center =
+            frame_position(to_vec2(from->second), to_vec2(to->second), frame.progress);
+        const ImVec2 top_left = to_screen(canvas, center - half_size);
+        const ImVec2 bottom_right = to_screen(canvas, center + half_size);
+        draw_list.AddRectFilled(top_left, bottom_right, to_u32(FrameColor), FrameRounding * zoom);
+        draw_list.AddRect(top_left, bottom_right, to_u32(FrameBorderColor), FrameRounding * zoom);
+
+        const Transmission& transmission = transmissions(run.simulation)[frame.transmission];
+        const std::string label = std::to_string(transmission.number);
+        const ImVec2 label_position{bottom_right.x + (2.0f * zoom), top_left.y};
+        draw_list.AddText(font, FrameFontSize * zoom, label_position, to_u32(TextColor),
+                          label.c_str());
+    }
+}
+
 // What the mouse is over, for the hover highlight. Nothing while dragging or
 // when the Host tool is on (a click there adds a host, it does not pick).
-Item hovered_item(const design::Document& doc, const CanvasState& state, const Canvas& canvas) {
-    if (!ImGui::IsItemHovered() || (state.drag != Drag::None) || (state.tool == Tool::Host)) {
+Item hovered_item(const design::Document& doc, const CanvasState& state, const Canvas& canvas,
+                  bool editing) {
+    if (!ImGui::IsItemHovered() || (state.drag != Drag::None) ||
+        (editing && (state.tool == Tool::Host))) {
         return Item{};
     }
     const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -398,7 +462,8 @@ Item hovered_item(const design::Document& doc, const CanvasState& state, const C
                     LinkPickPixels / canvas.camera.zoom);
 }
 
-void draw_canvas(const design::Document& doc, const CanvasState& state, const Canvas& canvas) {
+void draw_canvas(const design::Document& doc, const CanvasState& state, const Canvas& canvas,
+                 const RunSession* run) {
     ImDrawList& draw_list = *ImGui::GetWindowDrawList();
     const ImVec2 min = to_imvec(canvas.origin);
     const ImVec2 max = to_imvec(canvas.origin + canvas.size);
@@ -407,31 +472,32 @@ void draw_canvas(const design::Document& doc, const CanvasState& state, const Ca
     draw_list.PushClipRect(min, max, true);
     draw_list.AddRectFilled(min, max, to_u32(BackgroundColor));
 
-    const Item hovered = hovered_item(doc, state, canvas);
-    // Back to front: grid, links, devices, then the cable being made.
+    const Item hovered = hovered_item(doc, state, canvas, run == nullptr);
+    // Back to front: grid, links, devices, the cable being made, then the
+    // frames on the cables, so a frame is never hidden.
     draw_grid(draw_list, canvas);
     draw_links(draw_list, canvas, doc, state, hovered);
     draw_devices(draw_list, canvas, doc, state, hovered);
     draw_pending_cable(draw_list, canvas, doc, state);
+    if (run != nullptr) {
+        draw_frames(draw_list, canvas, doc, *run);
+    }
 
     draw_list.PopClipRect();
 }
 
 } // namespace
 
-void draw_canvas_panel(const char* title, design::Document& doc, CanvasState& state,
-                       bool keyboard_free, StatusMessage& status) {
-    // The wheel zooms the canvas; it must not also scroll the panel.
+int diagram_window_flags() {
     // ImGui's flags are plain int enums, combined with |: that is its API.
-    // NOLINTBEGIN(bugprone-signed-bitwise)
-    const ImGuiWindowFlags flags =
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-    // NOLINTEND(bugprone-signed-bitwise)
-    if (!ImGui::Begin(title, nullptr, flags)) {
-        ImGui::End();
-        return;
-    }
-    draw_toolbar(state);
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
+    return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+}
+
+void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* run,
+                  bool keyboard_free, StatusMessage& status) {
+    const bool editing = (run == nullptr);
+    draw_toolbar(state, editing);
 
     // The canvas fills the rest of the panel. An invisible button covering it
     // receives the clicks: while a button is held it stays "active", even if
@@ -449,14 +515,12 @@ void draw_canvas_panel(const char* title, design::Document& doc, CanvasState& st
     // NOLINTEND(bugprone-signed-bitwise)
     ImGui::InvisibleButton("canvas", to_imvec(canvas_before.size), buttons);
 
-    handle_input(doc, state, canvas_before, keyboard_free, status);
+    handle_input(doc, state, canvas_before, editing, keyboard_free, status);
 
     // Draw with the camera as the input left it (zoom and pan apply at once).
     Canvas canvas = canvas_before;
     canvas.camera = state.camera;
-    draw_canvas(doc, state, canvas);
-
-    ImGui::End();
+    draw_canvas(doc, state, canvas, run);
 }
 
 } // namespace netsim::designer

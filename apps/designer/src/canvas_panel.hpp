@@ -2,6 +2,7 @@
 
 // The Diagram panel: draws the design and turns mouse and keyboard input into
 // document operations (#15). The geometry it relies on is in canvas_view.hpp.
+// During a run (#17) it only selects, pans and zooms, and shows the frames.
 //
 // Mouse and keys:
 //
@@ -24,6 +25,7 @@
 #include <string>
 
 #include "canvas_view.hpp"
+#include "run_session.hpp"
 
 namespace netsim::designer {
 
@@ -64,10 +66,19 @@ struct CanvasState {
     std::optional<DeviceId> cable_start;
 };
 
-// Draws the panel titled title and applies this frame's input to doc.
-// keyboard_free is false while ImGui uses the keyboard (a text field has
-// focus, a widget is held): shortcuts are then ignored.
-void draw_canvas_panel(const char* title, design::Document& doc, CanvasState& state,
-                       bool keyboard_free, StatusMessage& status);
+// The flags the Diagram panel's window needs: the wheel zooms the canvas, it
+// must not also scroll the panel.
+[[nodiscard]] int diagram_window_flags();
+
+// Draws the tools and the canvas inside the current ImGui window (the Diagram
+// panel) and applies this frame's input to doc. keyboard_free is false while
+// ImGui uses the keyboard (a text field has focus, a widget is held):
+// shortcuts are then ignored.
+//
+// run is the current run, or nullptr in Edit mode. During a run the editing
+// tools are off (selecting, panning and zooming still work) and the frames on
+// the cables are drawn.
+void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* run,
+                  bool keyboard_free, StatusMessage& status);
 
 } // namespace netsim::designer

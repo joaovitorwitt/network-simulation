@@ -7,6 +7,7 @@
 // in run_frame(), so that a browser, which owns the loop and calls the program
 // once per frame, can drive the same code later (ADR-0011, ADR-0013).
 
+#include <engine/core/clock.hpp>
 #include <engine/debug_ui/debug_ui.hpp>
 #include <engine/platform/input.hpp>
 #include <engine/platform/platform.hpp>
@@ -14,7 +15,11 @@
 #include <engine/render/context.hpp>
 #include <netsim/design/document.hpp>
 
+#include <optional>
+
 #include "canvas_panel.hpp"
+#include "run_panel.hpp"
+#include "run_session.hpp"
 
 namespace netsim::designer {
 
@@ -37,6 +42,13 @@ struct App {
     CanvasState canvas{};
     // The status bar's text: what the last action did, or why it failed.
     StatusMessage status{};
+
+    // The current run, empty in Edit mode (ADR-0009), and its controls.
+    std::optional<RunSession> run = std::nullopt;
+    RunPanelState run_panel{};
+    // Measures the real time between drawn frames, which the run turns into
+    // simulated time.
+    engine::core::Stopwatch frame_clock = engine::core::stopwatch_start();
 };
 
 // Reads input, builds the interface and shows one frame.

@@ -15,6 +15,7 @@ netsim_set_project_options(designer_logic)
 add_executable(netsim_designer
     src/app.cpp
     src/canvas_panel.cpp
+    src/run_panel.cpp
     src/main.cpp
 )
 

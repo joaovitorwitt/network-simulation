@@ -1,16 +1,22 @@
 #include "app.hpp"
 
-#include <imgui.h>
-// The DockBuilder functions are not in ImGui's stable API yet, so they live in
-// its internal header.
+#include <engine/core/clock.hpp>
 #include <engine/debug_ui/debug_ui.hpp>
 #include <engine/math/vec4.hpp>
 #include <engine/platform/input.hpp>
 #include <engine/render/context.hpp>
 
+#include <imgui.h>
+
+// The DockBuilder functions are not in ImGui's stable API yet, so they live in
+// its internal header.
 #include <imgui_internal.h>
 
+#include <string>
+
 #include "canvas_panel.hpp"
+#include "run_panel.hpp"
+#include "run_session.hpp"
 
 namespace netsim::designer {
 
@@ -118,6 +124,24 @@ void draw_panel(const char* title, const char* placeholder) {
     ImGui::End();
 }
 
+// Turns the real time since the last drawn frame into simulated time.
+void update_simulation(App& app) {
+    // Lap every frame, running or not, so a run never starts with the time
+    // spent editing before it.
+    const engine::core::Nanoseconds elapsed = engine::core::stopwatch_lap(app.frame_clock);
+    if (!app.run) {
+        return;
+    }
+    const RealNanoseconds real = (elapsed > 0) ? static_cast<RealNanoseconds>(elapsed) : 0;
+    if (update_run(*app.run, real) == UpdateOutcome::BudgetExceeded) {
+        app.status = StatusMessage{
+            .text = "Paused: more than " + std::to_string(EventBudgetPerFrame) +
+                    " events in one frame. Lower the speed, then press Play.",
+            .is_error = true,
+        };
+    }
+}
+
 void draw_interface(App& app) {
     ImGuiViewport& viewport = *ImGui::GetMainViewport();
 
@@ -133,10 +157,18 @@ void draw_interface(App& app) {
     }
     ImGui::DockSpaceOverViewport(dockspace_id, &viewport);
 
-    draw_canvas_panel(DiagramPanel, app.document, app.canvas,
-                      !engine::debug_ui::wants_keyboard(*app.ui), app.status);
+    // The Diagram panel: run controls on top, then the tools and the canvas.
+    // ImGui::Begin returns false when the panel is hidden; End() is still
+    // required.
+    if (ImGui::Begin(DiagramPanel, nullptr, diagram_window_flags())) {
+        draw_run_controls(app.document, app.run, app.run_panel, app.canvas, app.status);
+        draw_diagram(app.document, app.canvas, app.run ? &*app.run : nullptr,
+                     !engine::debug_ui::wants_keyboard(*app.ui), app.status);
+    }
+    ImGui::End();
+
     draw_panel(PropertiesPanel, "The selected device's settings will appear here.");
-    draw_panel(FramesPanel, "Frames sent during a run will be listed here.");
+    draw_frames_panel(FramesPanel, app.document, app.run, app.run_panel);
 }
 
 } // namespace
@@ -151,6 +183,8 @@ void run_frame(App& app) {
 
     engine::render::begin_frame(*app.context, *app.window);
     engine::render::clear(*app.context, BackgroundColor);
+
+    update_simulation(app);
 
     engine::debug_ui::begin_debug_ui_frame(*app.ui);
     draw_interface(app);
