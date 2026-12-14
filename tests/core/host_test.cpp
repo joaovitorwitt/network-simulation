@@ -274,7 +274,7 @@ TEST_CASE("An address nobody has is asked for three times, then the packet fails
     Simulation sim = start(two_hosts());
     REQUIRE(send_from_a(sim, 0, Nobody));
 
-    advance_until(sim, 3 * Second - 1, Unlimited);
+    advance_until(sim, (3 * Second) - 1, Unlimited);
     CHECK(send_failures(sim).empty());
     advance_until(sim, 10 * Second, Unlimited);
 
