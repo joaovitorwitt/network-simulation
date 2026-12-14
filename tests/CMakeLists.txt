@@ -1,7 +1,8 @@
-# Four Catch2 test executables, all run by CTest:
+# Five Catch2 test executables, all run by CTest:
 #   netsim_tests    the simulation core (core/)
 #   design_tests    the design document (design/)
 #   designer_tests  the editor's pure parts (apps/designer/)
+#   cli_tests       the CLI's argument parsing and run report (apps/cli/)
 #   engine_tests    the engine modules (engine/), copied from carcosa v0.1.0 (ADR-0005)
 
 # Catch2 is declared (pinned by URL and SHA256) in cmake/Dependencies.cmake.
@@ -33,6 +34,7 @@ add_executable(netsim_tests
     core/pcap_test.cpp
     core/ping_test.cpp
     core/result_test.cpp
+    core/sim_time_test.cpp
     core/simulation_test.cpp
     exceptions_test.cpp
     version_test.cpp
@@ -114,6 +116,78 @@ if(NOT EMSCRIPTEN)
     netsim_add_tshark_test(NAME linux_ping
                            CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/ping-linux.pcap"
                            FRAMES 12)
+endif()
+
+# --- netsim (the CLI) ---------------------------------------------------------
+# cli_tests checks argument parsing and the run report as functions; the tests
+# below run the real program, as a user or a script would, and check its exit
+# status, its output against golden files and its pcap with tshark.
+if(TARGET netsim_cli)
+    add_executable(cli_tests
+        cli/arguments_test.cpp
+        cli/run_test.cpp
+    )
+    target_link_libraries(cli_tests PRIVATE cli_logic Catch2::Catch2WithMain)
+    netsim_set_test_options(cli_tests)
+    catch_discover_tests(cli_tests)
+
+    set(NETSIM_CLI_DIR "${CMAKE_CURRENT_BINARY_DIR}/cli")
+    file(MAKE_DIRECTORY "${NETSIM_CLI_DIR}")
+    set(NETSIM_EXAMPLE "${PROJECT_SOURCE_DIR}/examples/two-hosts.json")
+
+    # Adds a CTest test that runs netsim once (tools/check-cli-run.cmake):
+    #
+    #     netsim_add_cli_test(NAME n ARGS a|b|c EXIT code [STDOUT file] [STDOUT_REGEX r]
+    #                         [PCAP file] [PCAP_EXPECTED file] [STDERR_REGEX r])
+    function(netsim_add_cli_test)
+        cmake_parse_arguments(PARSE_ARGV 0 arg ""
+            "NAME;ARGS;EXIT;STDOUT;STDOUT_REGEX;PCAP;PCAP_EXPECTED;STDERR_REGEX" "")
+        set(definitions "-DNETSIM=$<TARGET_FILE:netsim_cli>" "-DARGS=${arg_ARGS}"
+                        "-DEXIT=${arg_EXIT}")
+        foreach(key IN ITEMS STDOUT STDOUT_REGEX PCAP PCAP_EXPECTED STDERR_REGEX)
+            if(DEFINED arg_${key})
+                list(APPEND definitions "-D${key}=${arg_${key}}")
+            endif()
+        endforeach()
+        add_test(NAME "cli_${arg_NAME}"
+                 COMMAND "${CMAKE_COMMAND}" ${definitions}
+                         -P "${PROJECT_SOURCE_DIR}/tools/check-cli-run.cmake"
+                 WORKING_DIRECTORY "${NETSIM_CLI_DIR}")
+    endfunction()
+
+    # The golden test: the example design, one ping. Text and pcap must be the
+    # stored ones, byte for byte, on every platform (line endings aside).
+    netsim_add_cli_test(NAME golden_ping
+        ARGS "run|${NETSIM_EXAMPLE}|--ping|PC-1|192.168.1.20|--pcap|${NETSIM_CLI_DIR}/ping.pcap"
+        EXIT 0
+        STDOUT "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/two-hosts-ping.txt"
+        PCAP "${NETSIM_CLI_DIR}/ping.pcap"
+        PCAP_EXPECTED "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/two-hosts-ping.pcap")
+    set_tests_properties(cli_golden_ping PROPERTIES FIXTURES_SETUP cli_capture)
+    # The pcap the CLI wrote, opened by the real Wireshark.
+    if(COMMAND netsim_add_tshark_test)
+        netsim_add_tshark_test(NAME cli_ping CAPTURE "${NETSIM_CLI_DIR}/ping.pcap"
+                               FRAMES 10 FIXTURE cli_capture)
+    endif()
+
+    # The three exit codes. 1: nobody has 192.168.1.30, so ARP gets no answer.
+    netsim_add_cli_test(NAME exit_no_reply
+        ARGS "run|${NETSIM_EXAMPLE}|--ping|PC-1|192.168.1.30|--count|2"
+        EXIT 1
+        STDOUT_REGEX "Destination Host Unreachable.*2 packets transmitted, 0 received")
+    # 2: arguments that make no sense, a file that does not exist, a device
+    # that does not exist.
+    netsim_add_cli_test(NAME exit_bad_arguments ARGS "run|${NETSIM_EXAMPLE}|--count|0"
+        EXIT 2 STDERR_REGEX "--count must be")
+    netsim_add_cli_test(NAME exit_missing_file ARGS "run|${NETSIM_CLI_DIR}/no-such-design.json"
+        EXIT 2 STDERR_REGEX "no-such-design.json")
+    netsim_add_cli_test(NAME exit_unknown_device
+        ARGS "run|${NETSIM_EXAMPLE}|--ping|PC-9|192.168.1.20"
+        EXIT 2 STDERR_REGEX "no device is named .PC-9.")
+    # No arguments shows the help; --version what the program printed before #29.
+    netsim_add_cli_test(NAME help_without_arguments ARGS "" EXIT 0 STDOUT_REGEX "^Usage:")
+    netsim_add_cli_test(NAME version ARGS "--version" EXIT 0
+        STDOUT_REGEX "^netsim [0-9]+[.][0-9]+[.][0-9]+")
 endif()
 
 # --- design_tests ------------------------------------------------------------

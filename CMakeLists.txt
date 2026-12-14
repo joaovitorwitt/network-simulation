@@ -45,8 +45,9 @@ option(NETSIM_FORCE_ASSERTS "Keep NETSIM_ASSERT and NETSIM_CORE_ASSERT enabled i
 option(NETSIM_REQUIRE_TSHARK "Fail to configure when tshark (Wireshark) is not found" OFF)
 
 # Engine modules (engine/, copied from carcosa v0.1.0; see ADR-0005). The
-# simulation core and the CLI need none of them; turning them off skips the
-# SDL3, Dear ImGui and yyjson downloads.
+# simulation core needs none of them; turning them off skips the SDL3, Dear
+# ImGui and yyjson downloads. Apps may use them: the CLI needs engine::data (it
+# reads design files, which are JSON), the editor all of them.
 option(NETSIM_BUILD_PLATFORM "Build engine::platform (downloads SDL3)" ON)
 option(NETSIM_BUILD_RENDER "Build engine::render (OpenGL 3.3)" ON)
 option(NETSIM_BUILD_DEBUG_UI "Build engine::debug_ui (downloads Dear ImGui)" ON)
@@ -86,7 +87,10 @@ add_subdirectory(third_party/stb) # stb_truetype (render) and stb_image (data)
 add_subdirectory(engine)
 
 if(NETSIM_BUILD_APPS)
-    add_subdirectory(apps/cli)
+    # The CLI reads design files, which are JSON.
+    if(NETSIM_BUILD_DATA)
+        add_subdirectory(apps/cli)
+    endif()
     # The editor draws its whole interface with Dear ImGui.
     if(NETSIM_BUILD_DEBUG_UI)
         add_subdirectory(apps/designer)
