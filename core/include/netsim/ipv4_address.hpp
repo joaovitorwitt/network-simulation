@@ -15,11 +15,16 @@
 //     broadcast_address(subnet);   // 192.0.2.255
 //     contains(subnet, make_ipv4_address(192, 0, 3, 1));            // false
 //
-// Addresses as text ("192.0.2.1", "192.0.2.0/24") come in issue #20.
+// As text, the same values are "192.0.2.77" and "192.0.2.77/24" (to_string,
+// parse_ipv4_address and parse_ipv4_prefix, at the end of this file).
+
+#include <netsim/result.hpp>
 
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace netsim {
 
@@ -69,5 +74,26 @@ inline constexpr std::uint8_t Ipv4MaxPrefixLength = 32;
 
 // True when the network bits of address are those of the prefix.
 [[nodiscard]] bool contains(const Ipv4Prefix& prefix, Ipv4Address address);
+
+// --- Text form (RFC 4632, section 3.1) ---------------------------------------
+
+// The address in dotted decimal, such as "192.0.2.1".
+[[nodiscard]] std::string to_string(Ipv4Address address);
+
+// The address, '/' and the length, such as "192.0.2.77/24". The address is
+// printed as stored, host bits included.
+[[nodiscard]] std::string to_string(const Ipv4Prefix& prefix);
+
+// Reads exactly four decimal numbers from 0 to 255 separated by dots, such as
+// "192.0.2.1". A number with a leading zero ("010") is refused: some programs
+// read it as octal (8), others as decimal (10), so it is ambiguous. Signs,
+// spaces and anything else are refused too; the Error message says what is
+// wrong.
+[[nodiscard]] Result<Ipv4Address> parse_ipv4_address(std::string_view text);
+
+// Reads an address, '/' and a length from 0 to 32, such as "192.168.1.10/24".
+// The address is kept as typed: it does not become 192.168.1.0/24, because an
+// interface needs both its own address and the length of its network.
+[[nodiscard]] Result<Ipv4Prefix> parse_ipv4_prefix(std::string_view text);
 
 } // namespace netsim
