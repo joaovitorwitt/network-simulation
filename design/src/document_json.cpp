@@ -1,5 +1,6 @@
 #include <engine/core/result.hpp>
 #include <engine/data/json.hpp>
+#include <netsim/assert.hpp>
 #include <netsim/design/document.hpp>
 #include <netsim/design/document_json.hpp>
 #include <netsim/ipv4_address.hpp>
@@ -82,11 +83,10 @@ Error error_at(const JsonValue& value, std::string_view message) {
 
 // --- Writing ------------------------------------------------------------------------
 
+// Only hosts exist so far; switches (M3) and routers (M4) will turn this into a
+// switch over DeviceKind.
 std::string_view kind_name(DeviceKind kind) {
-    switch (kind) {
-        case DeviceKind::Host:
-            return HostKindName;
-    }
+    NETSIM_CORE_ASSERT(kind == DeviceKind::Host, "a device kind with no name in the file format");
     return HostKindName;
 }
 

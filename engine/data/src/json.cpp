@@ -198,7 +198,7 @@ core::Result<std::vector<std::string>> json_object_keys(const JsonValue& object)
     std::vector<std::string> keys;
     keys.reserve(yyjson_obj_size(object.handle));
     yyjson_obj_iter iter = yyjson_obj_iter_with(object.handle);
-    for (yyjson_val* key = yyjson_obj_iter_next(&iter); key != nullptr;
+    for (const yyjson_val* key = yyjson_obj_iter_next(&iter); key != nullptr;
          key = yyjson_obj_iter_next(&iter)) {
         keys.emplace_back(yyjson_get_str(key), yyjson_get_len(key));
     }
