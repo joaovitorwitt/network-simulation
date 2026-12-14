@@ -26,6 +26,12 @@
 //
 // Received IPv4 packets are checked (RFC 1812, section 5.2.2) and kept when
 // they are addressed to one of the host's addresses. Hosts never forward.
+// ICMP echo requests get a reply; echo replies go to the host's pings
+// (ping.hpp, ping.cpp).
+//
+// A packet to one of the host's own addresses never reaches a cable: it is
+// delivered to the host itself, as Linux does through its loopback interface,
+// at the same simulated time.
 //
 // The code here does not know about links or the event queue. Each function
 // changes the host's state and appends what the host wants done to a
@@ -34,14 +40,18 @@
 // no longer applies when it fires (the address was resolved, the entry was
 // confirmed again) does nothing, and it carries enough data to tell.
 
+#include <netsim/icmp.hpp>
+#include <netsim/ipv4.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/ping.hpp>
 #include <netsim/sim_time.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -66,11 +76,13 @@ struct ArpEntry {
 
 // What the host counted. A plain struct, so tests and the editor can read it.
 struct HostCounters {
-    std::uint64_t ipv4_delivered = 0;        // accepted and passed up (ICMP for now)
-    std::uint64_t ipv4_invalid = 0;          // failed the header checks
-    std::uint64_t ipv4_not_for_us = 0;       // addressed to another host
-    std::uint64_t ipv4_unknown_protocol = 0; // accepted, but no protocol to pass it to
-    std::uint64_t arp_waiting_dropped = 0;   // the oldest waiting packet, when 100 wait
+    std::uint64_t ipv4_delivered = 0;         // accepted and passed up (ICMP for now)
+    std::uint64_t ipv4_invalid = 0;           // failed the header checks
+    std::uint64_t ipv4_not_for_us = 0;        // addressed to another host
+    std::uint64_t ipv4_unknown_protocol = 0;  // accepted, but no protocol to pass it to
+    std::uint64_t arp_waiting_dropped = 0;    // the oldest waiting packet, when 100 wait
+    std::uint64_t icmp_invalid = 0;           // too short, or a wrong checksum
+    std::uint64_t icmp_echo_replies_sent = 0; // answers to echo requests
     friend constexpr bool operator==(const HostCounters&, const HostCounters&) = default;
 };
 
@@ -113,6 +125,8 @@ struct HostState {
     std::uint64_t next_resolution_number = 1;
     std::uint16_t next_identification = 1; // the IP identification field (ADR-0012)
     HostCounters counters;
+    std::vector<PingRun> pings;             // in the order they started; never removed
+    std::uint16_t next_ping_identifier = 1; // the ICMP echo identifier of the next ping
 };
 
 // Fires one second after an ARP request.
@@ -128,7 +142,26 @@ struct ArpExpiryTimer {
     SimTime confirmed_at = 0; // the entry's, when the timer was set
 };
 
-using HostTimer = std::variant<ArpRetryTimer, ArpExpiryTimer>;
+// Time for a ping's next request.
+struct PingSendTimer {
+    std::size_t run = 0; // index in HostState::pings
+};
+
+// Ten seconds after a request: if its reply has not come, it never will.
+struct PingTimeoutTimer {
+    std::size_t run = 0; // index in HostState::pings
+    std::uint16_t sequence = 0;
+};
+
+// A packet the host sent to one of its own addresses, set for "now": it is
+// received after whatever the host is doing at the moment.
+struct LocalDelivery {
+    std::vector<std::uint8_t> packet; // the whole IPv4 packet
+};
+
+// Something a host scheduled for itself.
+using HostTimer =
+    std::variant<ArpRetryTimer, ArpExpiryTimer, PingSendTimer, PingTimeoutTimer, LocalDelivery>;
 
 struct FrameToSend {
     std::uint32_t interface_index = 0;
@@ -149,10 +182,25 @@ struct HostActions {
 
 // Every function takes the host's configuration and the current time.
 
-// Sends an IPv4 packet with this protocol and payload (at most 1480 bytes).
+// A packet for the host to send.
+struct OutgoingIpv4 {
+    Ipv4Address destination;
+    std::uint8_t protocol = 0;
+    std::uint8_t ttl = Ipv4DefaultTtl;
+    // Empty: the address of the interface the packet leaves by. A reply sets
+    // it to the address the request was sent to.
+    std::optional<Ipv4Address> source;
+    std::span<const std::uint8_t> payload; // at most 1480 bytes
+};
+
+// Sends an IPv4 packet. A failure is appended to actions.failures and passed
+// to the host's pings (ping_send_failed).
 void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
-                    Ipv4Address destination, std::uint8_t protocol,
-                    std::span<const std::uint8_t> payload, HostActions& actions);
+                    const OutgoingIpv4& packet, HostActions& actions);
+
+// Starts a ping. The command has been checked (schedule_command).
+void host_start_ping(HostState& host, const DeviceConfig& config, SimTime now,
+                     const StartPing& ping, HostActions& actions);
 
 // A frame that the interface's card accepted (addressed to it, to broadcast
 // or to a multicast group).
@@ -162,6 +210,16 @@ void host_receive_frame(HostState& host, const DeviceConfig& config, SimTime now
 
 void host_timer(HostState& host, const DeviceConfig& config, SimTime now, const HostTimer& timer,
                 HostActions& actions);
+
+// The ping side of the host, in ping.cpp. host.cpp calls these.
+
+void ping_on_send_timer(HostState& host, const DeviceConfig& config, SimTime now,
+                        const PingSendTimer& timer, HostActions& actions);
+void ping_on_timeout(HostState& host, SimTime now, const PingTimeoutTimer& timer);
+// An echo reply that reached the host, in an IPv4 packet with this TTL.
+void ping_echo_reply(HostState& host, SimTime now, const IcmpEcho& reply, std::uint8_t ttl);
+// A packet the host could not send; it may be one of its pings' requests.
+void ping_send_failed(HostState& host, const SendFailure& failure);
 
 } // namespace detail
 

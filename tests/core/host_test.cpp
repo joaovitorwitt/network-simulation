@@ -114,12 +114,15 @@ Simulation start(const NetworkConfig& config) {
     return std::move(created.value());
 }
 
-// An ICMP echo request, so the packets are what a ping would send.
+// An ICMP echo reply that no ping is waiting for: hosts accept it and ignore
+// it, so these tests see only the packets they send (a request would be
+// answered; ping_test.cpp covers that).
 std::vector<std::uint8_t> echo(std::uint16_t sequence) {
-    netsim::IcmpEcho request;
-    request.identifier = 0x1234;
-    request.sequence = sequence;
-    return netsim::build_icmp_echo(request);
+    netsim::IcmpEcho reply;
+    reply.is_reply = true;
+    reply.identifier = 0x1234;
+    reply.sequence = sequence;
+    return netsim::build_icmp_echo(reply);
 }
 
 // Schedules a packet from A; returns whether that worked.

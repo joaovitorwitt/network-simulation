@@ -13,6 +13,7 @@ target_sources(netsim_core PRIVATE
     src/ipv4_address.cpp
     src/mac_address.cpp
     src/network_config.cpp
+    src/ping.cpp
     src/simulation.cpp
     src/version.cpp
 )

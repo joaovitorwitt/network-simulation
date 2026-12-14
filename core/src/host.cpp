@@ -2,6 +2,7 @@
 #include <netsim/assert.hpp>
 #include <netsim/ethernet.hpp>
 #include <netsim/host.hpp>
+#include <netsim/icmp.hpp>
 #include <netsim/ipv4.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
@@ -114,6 +115,24 @@ bool is_for_host(const DeviceConfig& config, Ipv4Address destination) {
     return false;
 }
 
+// Whether the address is one of the host's own: a packet to it stays inside.
+bool is_own_address(const DeviceConfig& config, Ipv4Address address) {
+    for (std::uint32_t i = 0; i < config.interfaces.size(); ++i) {
+        const Ipv4Prefix* ipv4 = interface_ipv4(config, i);
+        if (ipv4 != nullptr && ipv4->address == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A packet the host could not send: reported to the simulation, and to the
+// host's pings in case it was one of their requests.
+void report_failure(HostState& host, SendFailure failure, HostActions& actions) {
+    ping_send_failed(host, failure);
+    actions.failures.push_back(std::move(failure));
+}
+
 // --- Sending --------------------------------------------------------------------
 
 void send_frame(const DeviceConfig& config, std::uint32_t interface_index,
@@ -217,9 +236,60 @@ void receive_arp(HostState& host, const DeviceConfig& config, SimTime now,
                actions);
 }
 
-void receive_ipv4(HostState& host, const DeviceConfig& config,
-                  std::span<const std::uint8_t> payload) {
-    const Result<Ipv4Packet> parsed = parse_ipv4_packet(payload);
+// Whether a request from this address can be answered. RFC 1122, section
+// 3.2.1.3: a source address is never 0.0.0.0 (except while a host learns its
+// own), a broadcast or a multicast address.
+bool is_unicast_source(const DeviceConfig& config, Ipv4Address source) {
+    constexpr Ipv4Prefix Multicast{Ipv4Address{0xE000'0000U}, 4}; // 224.0.0.0/4
+    if (source == Ipv4Address{} || contains(Multicast, source)) {
+        return false;
+    }
+    return !is_for_host(config, source) || is_own_address(config, source);
+}
+
+// RFC 1122, section 3.2.2.6: the reply carries the request's identifier,
+// sequence number and data, from the address the request was sent to. A
+// request to a broadcast address gets no reply (Linux's default).
+void receive_echo_request(HostState& host, const DeviceConfig& config, SimTime now,
+                          const Ipv4Header& header, const IcmpEcho& request, HostActions& actions) {
+    if (!is_own_address(config, header.destination) || !is_unicast_source(config, header.source)) {
+        return;
+    }
+    IcmpEcho reply = request;
+    reply.is_reply = true;
+    const std::vector<std::uint8_t> message = build_icmp_echo(reply);
+
+    OutgoingIpv4 packet;
+    packet.destination = header.source;
+    packet.protocol = Ipv4ProtocolIcmp;
+    packet.source = header.destination;
+    packet.payload = message;
+    ++host.counters.icmp_echo_replies_sent;
+    host_send_ipv4(host, config, now, packet, actions);
+}
+
+void receive_icmp(HostState& host, const DeviceConfig& config, SimTime now,
+                  const Ipv4Packet& packet, HostActions& actions) {
+    const Result<IcmpMessage> message = parse_icmp_message(packet.payload);
+    if (!message) {
+        ++host.counters.icmp_invalid;
+        return;
+    }
+    const Result<IcmpEcho> echo = parse_icmp_echo(message.value());
+    if (!echo) {
+        return; // another type: the error messages come in M4
+    }
+    const Ipv4Header& header = packet.received.header;
+    if (echo.value().is_reply) {
+        ping_echo_reply(host, now, echo.value(), header.ttl);
+    } else {
+        receive_echo_request(host, config, now, header, echo.value(), actions);
+    }
+}
+
+void receive_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
+                  std::span<const std::uint8_t> bytes, HostActions& actions) {
+    const Result<Ipv4Packet> parsed = parse_ipv4_packet(bytes);
     if (!parsed) {
         ++host.counters.ipv4_invalid;
         return;
@@ -230,8 +300,8 @@ void receive_ipv4(HostState& host, const DeviceConfig& config,
         return;
     }
     if (header.protocol == Ipv4ProtocolIcmp) {
-        // Passed on to ICMP, which answers echo requests from #24 on.
         ++host.counters.ipv4_delivered;
+        receive_icmp(host, config, now, parsed.value(), actions);
         return;
     }
     ++host.counters.ipv4_unknown_protocol;
@@ -255,7 +325,7 @@ void give_up(HostState& host, std::vector<Resolution>::iterator resolution,
         const std::span<const std::uint8_t> data = own_payload(packet);
         failure.payload.assign(data.begin(), data.end());
         failure.reason = SendFailureReason::HostUnreachable;
-        actions.failures.push_back(std::move(failure));
+        report_failure(host, std::move(failure), actions);
     }
     host.resolutions.erase(resolution);
 }
@@ -286,41 +356,57 @@ void on_expiry(HostState& host, const ArpExpiryTimer& timer) {
 } // namespace
 
 void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
-                    Ipv4Address destination, std::uint8_t protocol,
-                    std::span<const std::uint8_t> payload, HostActions& actions) {
-    const std::optional<NextHop> hop = next_hop(config, destination);
-    if (!hop.has_value()) {
-        SendFailure failure;
-        failure.time = now;
-        failure.device = config.id;
-        failure.destination = destination;
-        failure.protocol = protocol;
-        failure.payload.assign(payload.begin(), payload.end());
-        failure.reason = SendFailureReason::NetworkUnreachable;
-        actions.failures.push_back(std::move(failure));
-        return;
+                    const OutgoingIpv4& packet, HostActions& actions) {
+    // A packet to the host itself needs no route, no ARP and no cable.
+    const bool local = is_own_address(config, packet.destination);
+    std::optional<NextHop> hop;
+    if (!local) {
+        hop = next_hop(config, packet.destination);
+        if (!hop.has_value()) {
+            SendFailure failure;
+            failure.time = now;
+            failure.device = config.id;
+            failure.destination = packet.destination;
+            failure.protocol = packet.protocol;
+            failure.payload.assign(packet.payload.begin(), packet.payload.end());
+            failure.reason = SendFailureReason::NetworkUnreachable;
+            report_failure(host, std::move(failure), actions);
+            return;
+        }
     }
-    const Ipv4Prefix* source = interface_ipv4(config, hop->interface_index);
-    if (source == nullptr) {
-        return; // cannot happen: next_hop() only picks interfaces with an address
+
+    // Linux sends a packet to itself from the same address.
+    Ipv4Address source = packet.destination;
+    if (packet.source.has_value()) {
+        source = *packet.source;
+    } else if (hop.has_value()) {
+        const Ipv4Prefix* own = interface_ipv4(config, hop->interface_index);
+        if (own == nullptr) {
+            return; // cannot happen: next_hop() only picks interfaces with an address
+        }
+        source = own->address;
     }
 
     Ipv4Header header;
     header.identification = host.next_identification;
-    header.protocol = protocol;
-    header.source = source->address;
-    header.destination = destination;
-    Result<std::vector<std::uint8_t>> packet = build_ipv4_packet(header, payload);
-    NETSIM_CORE_ASSERT(packet.has_value(), "schedule_command lets only small payloads through");
-    if (!packet) {
+    header.ttl = packet.ttl;
+    header.protocol = packet.protocol;
+    header.source = source;
+    header.destination = packet.destination;
+    Result<std::vector<std::uint8_t>> bytes = build_ipv4_packet(header, packet.payload);
+    NETSIM_CORE_ASSERT(bytes.has_value(), "schedule_command lets only small payloads through");
+    if (!bytes) {
         return;
     }
     // Wraps from 65535 to 0, as the 16-bit field does.
     host.next_identification = static_cast<std::uint16_t>(host.next_identification + 1U);
 
+    if (!hop.has_value()) {
+        actions.timers.push_back(TimerToSet{now, LocalDelivery{std::move(bytes.value())}});
+        return;
+    }
     if (const ArpEntry* entry = find_item(host.arp_cache, hop->interface_index, hop->address)) {
-        send_frame(config, hop->interface_index, entry->mac, EtherTypeIpv4, packet.value(),
-                   actions);
+        send_frame(config, hop->interface_index, entry->mac, EtherTypeIpv4, bytes.value(), actions);
         return;
     }
     if (Resolution* resolution = find_item(host.resolutions, hop->interface_index, hop->address)) {
@@ -330,14 +416,14 @@ void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
             resolution->waiting.pop_front();
             ++host.counters.arp_waiting_dropped;
         }
-        resolution->waiting.push_back(std::move(packet.value()));
+        resolution->waiting.push_back(std::move(bytes.value()));
         return;
     }
     Resolution resolution;
     resolution.number = host.next_resolution_number++;
     resolution.interface_index = hop->interface_index;
     resolution.address = hop->address;
-    resolution.waiting.push_back(std::move(packet.value()));
+    resolution.waiting.push_back(std::move(bytes.value()));
     const auto it = host.resolutions.insert(
         position(host.resolutions, hop->interface_index, hop->address), std::move(resolution));
     send_arp_request(*it, config, now, actions);
@@ -354,7 +440,7 @@ void host_receive_frame(HostState& host, const DeviceConfig& config, SimTime now
     if (ethernet.header.ether_type == EtherTypeArp) {
         receive_arp(host, config, now, interface_index, ethernet.payload, actions);
     } else if (ethernet.header.ether_type == EtherTypeIpv4) {
-        receive_ipv4(host, config, ethernet.payload);
+        receive_ipv4(host, config, now, ethernet.payload, actions);
     }
     // Other EtherTypes (such as test frames) have no protocol here.
 }
@@ -365,6 +451,12 @@ void host_timer(HostState& host, const DeviceConfig& config, SimTime now, const 
         on_retry(host, config, now, *retry, actions);
     } else if (const auto* expiry = std::get_if<ArpExpiryTimer>(&timer)) {
         on_expiry(host, *expiry);
+    } else if (const auto* send = std::get_if<PingSendTimer>(&timer)) {
+        ping_on_send_timer(host, config, now, *send, actions);
+    } else if (const auto* timeout = std::get_if<PingTimeoutTimer>(&timer)) {
+        ping_on_timeout(host, now, *timeout);
+    } else if (const auto* local = std::get_if<LocalDelivery>(&timer)) {
+        receive_ipv4(host, config, now, local->packet, actions);
     }
 }
 
