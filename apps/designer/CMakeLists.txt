@@ -1,10 +1,11 @@
 # netsim-designer: the graphical design tool (ADR-0004, ADR-0011). Built only when
 # NETSIM_BUILD_DEBUG_UI is on: its whole interface is drawn with Dear ImGui.
 
-# designer_logic: the editor's pure parts (geometry, hit testing), with no ImGui,
+# designer_logic: the editor's pure parts (geometry, hit testing, runs), with no ImGui,
 # so designer_tests can check them without a window.
 add_library(designer_logic STATIC
     src/canvas_view.cpp
+    src/run_session.cpp
 )
 target_include_directories(designer_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # engine::render for Camera2D (pure math; no OpenGL call is made from here).
