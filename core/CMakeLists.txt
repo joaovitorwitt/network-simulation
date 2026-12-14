@@ -2,10 +2,12 @@ add_library(netsim_core STATIC)
 add_library(netsim::core ALIAS netsim_core) # consumers link to netsim::core
 
 target_sources(netsim_core PRIVATE
+    src/arp.cpp
     src/assert.cpp
     src/bytes.cpp
     src/checksum.cpp
     src/ethernet.cpp
+    src/ipv4_address.cpp
     src/mac_address.cpp
     src/network_config.cpp
     src/simulation.cpp

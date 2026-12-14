@@ -17,10 +17,12 @@ include(Catch)
 
 # --- netsim_tests ------------------------------------------------------------
 add_executable(netsim_tests
+    core/arp_test.cpp
     core/bytes_test.cpp
     core/checksum_test.cpp
     core/ethernet_test.cpp
     core/event_queue_test.cpp
+    core/ipv4_address_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
     core/result_test.cpp
