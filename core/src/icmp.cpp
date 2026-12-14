@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace netsim {
@@ -69,8 +70,9 @@ Result<IcmpMessage> parse_icmp_message(std::span<const std::uint8_t> bytes) {
 
 Result<IcmpEcho> parse_icmp_echo(const IcmpMessage& message) {
     if (message.type != IcmpTypeEchoRequest && message.type != IcmpTypeEchoReply) {
-        return Error{"ICMP message of type " + std::to_string(message.type) + " code " +
-                     std::to_string(message.code) + " is not an echo request or reply"};
+        std::string text = "ICMP message of type " + std::to_string(message.type) + " code " +
+                           std::to_string(message.code) + " is not an echo request or reply";
+        return Error{std::move(text)};
     }
 
     // Identifier in the high 16 bits of the rest of header, sequence in the low.
