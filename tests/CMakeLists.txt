@@ -28,6 +28,7 @@ add_executable(netsim_tests
     core/ipv4_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
+    core/ping_test.cpp
     core/result_test.cpp
     core/simulation_test.cpp
     exceptions_test.cpp
