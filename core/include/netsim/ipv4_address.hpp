@@ -39,8 +39,9 @@ inline constexpr std::size_t Ipv4AddressSize = 4;
                                                       std::uint8_t c, std::uint8_t d) {
     // std::uint32_t{...} first: an std::uint8_t would be promoted to int, and
     // shifting 192 left by 24 does not fit in a signed 32-bit int.
-    return Ipv4Address{(std::uint32_t{a} << 24U) | (std::uint32_t{b} << 16U) |
-                       (std::uint32_t{c} << 8U) | std::uint32_t{d}};
+    const std::uint32_t value = (std::uint32_t{a} << 24U) | (std::uint32_t{b} << 16U) |
+                                (std::uint32_t{c} << 8U) | std::uint32_t{d};
+    return Ipv4Address{value};
 }
 
 // An address together with a prefix length, as in 192.0.2.77/24: the first

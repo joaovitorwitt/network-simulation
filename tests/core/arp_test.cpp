@@ -6,6 +6,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -29,7 +31,7 @@ constexpr ArpPacket Request =
 
 // The request above, byte by byte.
 // clang-format off
-const std::vector<std::uint8_t> RequestBytes{
+constexpr std::array<std::uint8_t, 28> RequestBytes{
     0x00, 0x01,                         // hardware type: Ethernet
     0x08, 0x00,                         // protocol type: IPv4
     0x06, 0x04,                         // address lengths: 6 and 4
@@ -41,10 +43,15 @@ const std::vector<std::uint8_t> RequestBytes{
 };
 // clang-format on
 
+// A copy that a test can change.
+std::vector<std::uint8_t> request_bytes() {
+    return {RequestBytes.begin(), RequestBytes.end()};
+}
+
 } // namespace
 
 TEST_CASE("a request is written as RFC 826 lays it out", "[arp]") {
-    REQUIRE(build_arp_packet(Request) == RequestBytes);
+    REQUIRE(std::ranges::equal(build_arp_packet(Request), RequestBytes));
 }
 
 TEST_CASE("a request parses back to the same packet", "[arp]") {
@@ -57,8 +64,12 @@ TEST_CASE("a request parses back to the same packet", "[arp]") {
 }
 
 TEST_CASE("a reply round-trips", "[arp]") {
-    const ArpPacket reply{netsim::ArpOperationReply, DocMac2, make_ipv4_address(192, 0, 2, 2),
-                          DocMac1, make_ipv4_address(192, 0, 2, 1)};
+    ArpPacket reply;
+    reply.operation = netsim::ArpOperationReply;
+    reply.sender_mac = DocMac2;
+    reply.sender_ip = make_ipv4_address(192, 0, 2, 2);
+    reply.target_mac = DocMac1;
+    reply.target_ip = make_ipv4_address(192, 0, 2, 1);
 
     Result<ArpPacket> parsed = parse_arp_packet(build_arp_packet(reply));
 
@@ -90,14 +101,14 @@ TEST_CASE("27 bytes fail", "[arp]") {
 }
 
 TEST_CASE("a wrong hardware type fails", "[arp]") {
-    std::vector<std::uint8_t> bytes = RequestBytes;
+    std::vector<std::uint8_t> bytes = request_bytes();
     bytes[1] = 0x06; // IEEE 802 networks
 
     REQUIRE(!parse_arp_packet(bytes));
 }
 
 TEST_CASE("a wrong protocol type fails", "[arp]") {
-    std::vector<std::uint8_t> bytes = RequestBytes;
+    std::vector<std::uint8_t> bytes = request_bytes();
     bytes[2] = 0x86; // 0x86DD, IPv6
     bytes[3] = 0xDD;
 
@@ -105,17 +116,17 @@ TEST_CASE("a wrong protocol type fails", "[arp]") {
 }
 
 TEST_CASE("wrong address lengths fail", "[arp]") {
-    std::vector<std::uint8_t> hardware = RequestBytes;
+    std::vector<std::uint8_t> hardware = request_bytes();
     hardware[4] = 8;
     REQUIRE(!parse_arp_packet(hardware));
 
-    std::vector<std::uint8_t> protocol = RequestBytes;
+    std::vector<std::uint8_t> protocol = request_bytes();
     protocol[5] = 16;
     REQUIRE(!parse_arp_packet(protocol));
 }
 
 TEST_CASE("an unknown operation parses", "[arp]") {
-    std::vector<std::uint8_t> bytes = RequestBytes;
+    std::vector<std::uint8_t> bytes = request_bytes();
     bytes[7] = 9; // not a request nor a reply: the receiver ignores it
 
     Result<ArpPacket> parsed = parse_arp_packet(bytes);
