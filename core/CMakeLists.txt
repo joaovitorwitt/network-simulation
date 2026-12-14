@@ -6,6 +6,7 @@ target_sources(netsim_core PRIVATE
     src/assert.cpp
     src/bytes.cpp
     src/checksum.cpp
+    src/dissect.cpp
     src/ethernet.cpp
     src/host.cpp
     src/icmp.cpp
