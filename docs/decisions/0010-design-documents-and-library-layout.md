@@ -15,7 +15,8 @@ needs error values ([0006](0006-cpp20-c-like-subset-without-exceptions.md)), and
 | Target | Folder | Contents | May depend on |
 |---|---|---|---|
 | `netsim::core` | `core/` | Protocols, devices, simulation, capture, pcap bytes, and the plain structs that describe a network (`NetworkConfig`) | standard library only |
-| `netsim::design` | `design/` | The document: a `NetworkConfig` plus what only a diagram needs (positions); edit operations; JSON reading and writing | `netsim::core`, `engine::core`, `engine::data` |
+| `netsim::design` | `design/` | The document: a `NetworkConfig` plus what only a diagram needs (positions); edit operations | `netsim::core` |
+| `netsim::design_json` | `design/` | JSON reading and writing of the document (design files, docs/design-format.md) | `netsim::design`, `engine::core`, `engine::data` |
 | `netsim_cli` | `apps/cli/` | Terminal front end | `netsim::core`, `netsim::design` |
 | `netsim_designer` | `apps/designer/` | The editor | everything above and the engine |
 
@@ -33,4 +34,4 @@ needs error values ([0006](0006-cpp20-c-like-subset-without-exceptions.md)), and
 - About a hundred lines of error handling exist twice. This is the price of a core with no
   dependencies.
 - `netsim::design` is testable without a window, so editor logic belongs there.
-- The CLI now needs `engine::data` (yyjson). A build without it still has the core and its tests.
+- The CLI now needs `engine::data` (yyjson). A build without it still has the core, the document and their tests: the JSON code is a library of its own, `netsim::design_json`, left out when `NETSIM_BUILD_DATA` is off (#28).

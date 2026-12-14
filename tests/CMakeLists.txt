@@ -123,6 +123,16 @@ add_executable(design_tests
     design/document_test.cpp
 )
 target_link_libraries(design_tests PRIVATE netsim::design Catch2::Catch2WithMain)
+# Design files (netsim::design_json) need engine::data, which the WebAssembly
+# build leaves out.
+if(TARGET netsim_design_json)
+    target_sources(design_tests PRIVATE design/document_json_test.cpp)
+    target_link_libraries(design_tests PRIVATE netsim::design_json)
+    # The stored designs in tests/data/designs/ and the example in docs/.
+    target_compile_definitions(design_tests PRIVATE
+        NETSIM_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
+        NETSIM_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
+endif()
 netsim_set_test_options(design_tests)
 if(EMSCRIPTEN)
     target_link_options(design_tests PRIVATE -sNODERAWFS=1)
