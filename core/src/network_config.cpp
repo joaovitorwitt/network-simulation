@@ -1,3 +1,4 @@
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 
@@ -5,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -51,6 +53,98 @@ void add_link_problem(std::vector<Problem>& problems, ProblemKind kind, LinkId l
     problems.push_back(std::move(problem));
 }
 
+// The first octet of an address, which tells the special blocks apart.
+std::uint32_t first_octet(Ipv4Address address) {
+    return address.value >> 24U;
+}
+
+// What is wrong with an interface's address on its own, if anything: the
+// blocks no interface may have (RFC 6890) and, on a subnet with room for
+// hosts, its network and broadcast addresses (RFC 1122, section 3.2.1.3).
+struct Ipv4AddressFault {
+    ProblemKind kind = ProblemKind::Ipv4ZeroAddress;
+    const char* text = "";
+};
+
+Ipv4AddressFault fault(ProblemKind kind, const char* text) {
+    return Ipv4AddressFault{kind, text};
+}
+
+std::optional<Ipv4AddressFault> ipv4_address_fault(const Ipv4Prefix& prefix) {
+    if (prefix.length > Ipv4MaxPrefixLength) {
+        return fault(ProblemKind::Ipv4PrefixTooLong, "the prefix length is more than 32");
+    }
+    const std::uint32_t octet = first_octet(prefix.address);
+    if (prefix.address == Ipv4Address{}) {
+        return fault(ProblemKind::Ipv4ZeroAddress, "0.0.0.0 cannot be assigned");
+    }
+    if (octet == 127U) {
+        return fault(ProblemKind::Ipv4LoopbackAddress,
+                     "the address is in the loopback block 127.0.0.0/8");
+    }
+    if (octet >= 224U && octet <= 239U) {
+        return fault(ProblemKind::Ipv4MulticastAddress,
+                     "the address is a multicast address (224.0.0.0/4)");
+    }
+    if (octet >= 240U) {
+        return fault(ProblemKind::Ipv4ReservedAddress,
+                     "the address is in the reserved block 240.0.0.0/4");
+    }
+    // A /31 or /32 has no network and broadcast addresses (RFC 3021).
+    if (prefix.length <= 30U) {
+        if (prefix.address == network_address(prefix)) {
+            return fault(ProblemKind::Ipv4NetworkAddress,
+                         "the address is the subnet's network address");
+        }
+        if (prefix.address == broadcast_address(prefix)) {
+            return fault(ProblemKind::Ipv4BroadcastAddress,
+                         "the address is the subnet's broadcast address");
+        }
+    }
+    return std::nullopt;
+}
+
+void check_ipv4_address(const DeviceConfig& device, const Ipv4Prefix& prefix,
+                        const std::string& where,
+                        std::map<Ipv4Address, std::string>& first_with_ipv4,
+                        std::vector<Problem>& problems) {
+    const std::string address = to_string(prefix);
+    if (const std::optional<Ipv4AddressFault> fault = ipv4_address_fault(prefix)) {
+        std::string message = where + ": " + address + ": " + fault->text;
+        add_device_problem(problems, fault->kind, Severity::Error, device.id, std::move(message));
+        return;
+    }
+    // Only the address counts: 192.0.2.1/24 and 192.0.2.1/25 clash too. Both
+    // would answer ARP for it, and which answer wins depends on timing.
+    if (const auto [it, inserted] = first_with_ipv4.emplace(prefix.address, where); !inserted) {
+        std::string message =
+            where + ": " + it->second + " has the same IPv4 address " + to_string(prefix.address);
+        add_device_problem(problems, ProblemKind::DuplicateIpv4Address, Severity::Warning,
+                           device.id, std::move(message));
+    }
+}
+
+// A gateway must be reachable directly: on the subnet of one of the device's
+// interfaces (RFC 1122, section 3.3.1.1). Otherwise packets for other
+// subnets fail with "network is unreachable".
+void check_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
+    if (!device.default_gateway.has_value()) {
+        return;
+    }
+    const Ipv4Address gateway = *device.default_gateway;
+    for (const InterfaceConfig& interface : device.interfaces) {
+        // A prefix that is too long has its own problem; it contains nothing.
+        if (interface.ipv4.has_value() && interface.ipv4->length <= Ipv4MaxPrefixLength &&
+            contains(*interface.ipv4, gateway)) {
+            return;
+        }
+    }
+    std::string message = describe_device(device) + ": the default gateway " + to_string(gateway) +
+                          " is not on the subnet of any of its interfaces";
+    add_device_problem(problems, ProblemKind::GatewayOutsideSubnet, Severity::Warning, device.id,
+                       std::move(message));
+}
+
 // Everything known after the device pass that the link pass needs. std::map,
 // not std::unordered_map: lookups only, but the rule is simpler to keep when
 // no unordered container exists at all (ADR-0003).
@@ -64,6 +158,7 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
     std::map<std::string, DeviceId> first_with_name;
     // MAC address -> where it was first seen, for the message.
     std::map<MacAddress, std::string> first_with_mac;
+    std::map<Ipv4Address, std::string> first_with_ipv4;
 
     for (std::size_t i = 0; i < config.devices.size(); ++i) {
         const DeviceConfig& device = config.devices[i];
@@ -105,7 +200,11 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
                 add_device_problem(problems, ProblemKind::DuplicateMacAddress, Severity::Error,
                                    device.id, std::move(message));
             }
+            if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces[j].ipv4) {
+                check_ipv4_address(device, *ipv4, where, first_with_ipv4, problems);
+            }
         }
+        check_gateway(device, problems);
     }
 }
 
