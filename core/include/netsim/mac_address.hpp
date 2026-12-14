@@ -10,12 +10,17 @@
 //
 // The six bytes are kept in the order they travel on the wire, so writing an
 // address into a frame is copying the bytes, with no byte-order question.
-// Reading and writing addresses as text (00:00:5e:00:53:01) is issue #10.
+// As text, an address is six pairs of hexadecimal digits: to_string() and
+// parse_mac_address() at the end of this file.
+
+#include <netsim/result.hpp>
 
 #include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace netsim {
 
@@ -47,5 +52,15 @@ inline constexpr MacAddress BroadcastMac{{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}};
 [[nodiscard]] constexpr bool is_multicast(const MacAddress& address) {
     return (unsigned{address.bytes[0]} & 0x01U) != 0;
 }
+
+// The address as Wireshark shows it: six lowercase hexadecimal pairs separated
+// by colons, such as "00:00:5e:00:53:01".
+[[nodiscard]] std::string to_string(const MacAddress& address);
+
+// Reads an address written as six pairs of hexadecimal digits, in uppercase or
+// lowercase, separated by ':' or by '-' (not both): "00:00:5e:00:53:01" and
+// "00-00-5E-00-53-01" are the same address. Anything else, including spaces
+// around the address, is an Error whose message says what is wrong.
+[[nodiscard]] Result<MacAddress> parse_mac_address(std::string_view text);
 
 } // namespace netsim
