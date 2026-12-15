@@ -388,3 +388,11 @@ TEST_CASE("a ping to a wrong address ends with an understandable result", "[desi
         CHECK(netsim::next_event_time(run.simulation) == std::nullopt);
     }
 }
+
+TEST_CASE("frames are numbered from 1, as in Wireshark", "[run_session]") {
+    netsim::Transmission transmission;
+    transmission.number = 0;
+    CHECK(designer::frame_number(transmission) == 1);
+    transmission.number = 41;
+    CHECK(designer::frame_number(transmission) == 42);
+}

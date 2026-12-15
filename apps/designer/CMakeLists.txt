@@ -5,6 +5,7 @@
 # so designer_tests can check them without a window.
 add_library(designer_logic STATIC
     src/canvas_view.cpp
+    src/frame_inspector.cpp
     src/properties.cpp
     src/run_session.cpp
 )
@@ -16,6 +17,7 @@ netsim_set_project_options(designer_logic)
 add_executable(netsim_designer
     src/app.cpp
     src/canvas_panel.cpp
+    src/frames_panel.cpp
     src/properties_panel.cpp
     src/run_panel.cpp
     src/text_input.cpp
