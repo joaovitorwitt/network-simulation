@@ -209,12 +209,6 @@ std::vector<FrameInFlight> frames_in_flight(const RunSession& run) {
     return frames;
 }
 
-std::string format_seconds(SimTime time) {
-    std::string fraction = std::to_string(time % Second);
-    fraction.insert(0, 9 - fraction.size(), '0');
-    return std::to_string(time / Second) + "." + fraction;
-}
-
 std::string format_speed(SimTime speed) {
     if (speed >= MaxSpeed) {
         return "real time";

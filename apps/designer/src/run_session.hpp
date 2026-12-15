@@ -128,10 +128,6 @@ struct FrameInFlight {
 // from first_unfinished on, so a long run stays fast.
 [[nodiscard]] std::vector<FrameInFlight> frames_in_flight(const RunSession& run);
 
-// A time as seconds with nine decimals, as Wireshark shows it: 1234 ns is
-// "0.000001234".
-[[nodiscard]] std::string format_seconds(SimTime time);
-
 // A speed for people: "1 us/s", "200 ns/s", "real time".
 [[nodiscard]] std::string format_speed(SimTime speed);
 

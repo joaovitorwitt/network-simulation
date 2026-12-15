@@ -59,6 +59,39 @@ ctest --preset debug          # run the tests
 | `ci` | `debug` + warnings treated as errors (what GitHub Actions runs) |
 | `emscripten` | The core and its tests as WebAssembly, run in Node.js; needs emsdk (see `docs/tooling.md`) |
 
+## The command-line app
+
+`netsim` runs a design without a window, so every scenario can be scripted:
+
+```sh
+netsim run examples/two-hosts.json --ping PC-1 192.168.1.20 --pcap out.pcap
+```
+
+```
+    1 0.000000000 02:00:00:00:01:00 -> ff:ff:ff:ff:ff:ff ARP 60 Who has 192.168.1.20? Tell 192.168.1.10
+    2 0.000001076 02:00:00:00:02:00 -> 02:00:00:00:01:00 ARP 60 192.168.1.20 is at 02:00:00:00:02:00
+    3 0.000002152 192.168.1.10 -> 192.168.1.20 ICMP 98 Echo (ping) request  id=0x0001, seq=1, ttl=64
+    4 0.000003532 192.168.1.20 -> 192.168.1.10 ICMP 98 Echo (ping) reply    id=0x0001, seq=1, ttl=64
+  ...
+
+PING 192.168.1.20 (192.168.1.20) 56(84) bytes of data.
+64 bytes from 192.168.1.20: icmp_seq=1 ttl=64 time=0.004 ms
+  ...
+
+--- 192.168.1.20 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3000ms
+rtt min/avg/max/mdev = 0.002/0.002/0.004/0.001 ms
+```
+
+- `run <design.json>` loads a design saved by the editor (format: [docs/design-format.md](docs/design-format.md)) and runs it from time zero.
+- `--ping <from> <address>` pings from the device named `<from>` and runs until the ping finishes; `--count <n>` sends `<n>` requests (default 4).
+- `--pcap <file>` writes every frame to a pcap file that Wireshark opens.
+- One line per frame (number, simulated time in seconds, source, destination, protocol, length, info, as tshark prints them), then the results in the style of Linux `ping`.
+- Exit status: `0` when every request got its reply, `1` when some did not, `2` for wrong arguments or a file that cannot be used. Errors go to standard error.
+
+`netsim --help` lists the options; `netsim --version` prints the version. The output is the
+same, byte for byte, on every platform: a golden test (`tests/data/cli/`) checks it.
+
 ## Repository layout
 
 ```
@@ -67,11 +100,12 @@ design/         netsim_design: the design document and the operations that edit 
 engine/         engine::<module> libraries: core, math, platform, render, debug_ui, data
 apps/cli/       netsim command-line app
 apps/designer/  netsim-designer: the graphical design tool (Dear ImGui, docked panels)
-tests/          Catch2 tests (netsim_tests, design_tests, engine_tests) and smoke tests
+examples/       example designs, for the CLI and the editor
+tests/          Catch2 tests (netsim_tests, design_tests, cli_tests, ...), CLI and smoke tests
 third_party/    vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
 assets/         files shipped next to the executables (fonts)
 cmake/          CMake helpers: warnings, sanitizers, dependencies, assets
-tools/          scripts run by CI (third-party notices check)
+tools/          scripts run by CTest and CI (notices, tshark and CLI checks)
 docs/           project documentation and architecture decision records
 ```
 
