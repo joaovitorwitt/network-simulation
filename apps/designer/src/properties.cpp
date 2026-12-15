@@ -30,12 +30,12 @@ struct DurationUnit {
     std::string_view name;
     SimTime size;
 };
-constexpr std::array<DurationUnit, 4> DurationUnits{{
-    {.name = "s", .size = Second},
-    {.name = "ms", .size = Millisecond},
-    {.name = "us", .size = Microsecond},
-    {.name = "ns", .size = Nanosecond},
-}};
+constexpr std::array<DurationUnit, 4> DurationUnits{
+    DurationUnit{.name = "s", .size = Second},
+    DurationUnit{.name = "ms", .size = Millisecond},
+    DurationUnit{.name = "us", .size = Microsecond},
+    DurationUnit{.name = "ns", .size = Nanosecond},
+};
 
 // The text without the spaces around it: " 10.0.0.1 " is meant as "10.0.0.1".
 std::string_view trim(std::string_view text) {

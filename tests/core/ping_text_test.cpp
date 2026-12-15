@@ -99,7 +99,9 @@ TEST_CASE("ping results follow Linux's ping", "[ping]") {
             probes.push_back(i == 1 ? no_reply(1, sent)
                                     : reply(static_cast<std::uint16_t>(i), sent, Microsecond));
         }
-        CHECK(netsim::ping_report(ping_run(probes), Pc1Address).find(", 0.0015259% packet loss") !=
+        // Only the statistics: the 65535 reply lines would make megabytes of
+        // text, too much for the WebAssembly build's fixed 16 MB of memory.
+        CHECK(netsim::ping_statistics(ping_run(probes)).find(", 0.0015259% packet loss") !=
               std::string::npos);
     }
     SECTION("no reply at all prints no rtt line") {

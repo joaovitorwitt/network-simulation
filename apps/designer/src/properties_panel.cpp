@@ -216,8 +216,11 @@ std::string end_text(const design::Document& doc, const LinkEndpoint& end) {
     return text;
 }
 
-constexpr std::array<LinkSpeed, 3> Speeds{LinkSpeed::Mbps10, LinkSpeed::Mbps100,
-                                          LinkSpeed::Mbps1000};
+constexpr std::array<LinkSpeed, 3> Speeds{
+    LinkSpeed::Mbps10,
+    LinkSpeed::Mbps100,
+    LinkSpeed::Mbps1000,
+};
 
 std::string speed_text(LinkSpeed speed) {
     return std::to_string(static_cast<unsigned>(speed)) + " Mb/s";

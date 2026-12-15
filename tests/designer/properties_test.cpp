@@ -36,12 +36,12 @@ design::Document two_hosts() {
 constexpr FieldKey Pc1Address{.item = designer::device_item(DeviceId{1}), .field = Field::Address};
 constexpr FieldKey Pc2Address{.item = designer::device_item(DeviceId{2}), .field = Field::Address};
 
-// The edit in progress. clang-tidy does not take REQUIRE as a check of an
-// optional, so the branch makes the access visibly safe.
+// The edit in progress. REQUIRE stops the test when there is none, but
+// clang-tidy does not know that, so the branch makes the access visibly safe.
 designer::FieldEdit& edit_of(PropertiesState& state) {
+    REQUIRE(state.edit.has_value());
     if (!state.edit.has_value()) {
-        FAIL("no field is being edited");
-        state.edit.emplace(); // not reached: FAIL ends the test
+        state.edit.emplace();
     }
     return *state.edit;
 }
