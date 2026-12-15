@@ -1,7 +1,10 @@
 #include "run_session.hpp"
 
 #include <netsim/design/document.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/ping.hpp>
+#include <netsim/ping_text.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
@@ -13,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -158,6 +162,77 @@ Result<void> send_test_frame(RunSession& run, DeviceId from, DeviceId to) {
         .payload = std::vector<std::uint8_t>(text.begin(), text.end()),
     };
     return schedule_command(run.simulation, current_time(run.simulation), command);
+}
+
+NextFrameOutcome run_to_next_frame(RunSession& run) {
+    run.paused = true;
+    run.remainder = 0;
+    const std::size_t sent_before = transmissions(run.simulation).size();
+    if (!next_event_time(run.simulation).has_value()) {
+        return NextFrameOutcome::NoneComing;
+    }
+    Simulation ahead = run.simulation;
+    for (std::uint64_t events = 0;; ++events) {
+        if (transmissions(ahead).size() > sent_before) {
+            run.simulation = std::move(ahead);
+            skip_finished(run);
+            return NextFrameOutcome::Reached;
+        }
+        if (events == NextFrameEventBudget) {
+            return NextFrameOutcome::BudgetExceeded;
+        }
+        if (!step(ahead)) {
+            return NextFrameOutcome::NoneComing;
+        }
+    }
+}
+
+Result<void> start_ping(RunSession& run, DeviceId from, std::string_view destination) {
+    if (find_device(run.simulation.config, from) == nullptr) {
+        return Error{"the device is not in the running network"};
+    }
+    const Result<Ipv4Address> address = parse_ipv4_address(destination);
+    if (!address) {
+        return address.error();
+    }
+    StartPing ping;
+    ping.device = from;
+    ping.destination = address.value();
+    return schedule_command(run.simulation, current_time(run.simulation), ping);
+}
+
+std::string host_address_text(const NetworkConfig& config, DeviceId device) {
+    const DeviceConfig* found = find_device(config, device);
+    if (found == nullptr) {
+        return {};
+    }
+    for (const InterfaceConfig& interface : found->interfaces) {
+        if (interface.ipv4.has_value()) {
+            return to_string(interface.ipv4->address);
+        }
+    }
+    return {};
+}
+
+std::string ping_terminal(const RunSession& run, DeviceId host) {
+    const DeviceConfig* device = find_device(run.simulation.config, host);
+    const std::optional<std::span<const PingRun>> runs = ping_runs(run.simulation, host);
+    if (device == nullptr || !runs.has_value()) {
+        return {};
+    }
+    std::string text;
+    for (const PingRun& ping : *runs) {
+        if (!text.empty()) {
+            text += '\n';
+        }
+        text +=
+            "$ ping -c " + std::to_string(ping.count) + " " + to_string(ping.destination) + "\n";
+        text += ping_lines(ping, ping_source_address(*device, ping.destination));
+        if (finished(ping)) {
+            text += ping_statistics(ping);
+        }
+    }
+    return text;
 }
 
 std::span<const SimTime> speed_steps() {

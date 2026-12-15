@@ -1,8 +1,11 @@
 #include <netsim/design/document.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -286,4 +289,102 @@ TEST_CASE("speeds are formatted for people", "[designer][run]") {
     CHECK(designer::format_speed(500 * Microsecond) == "500 us/s");
     CHECK(designer::format_speed(2 * netsim::Millisecond) == "2 ms/s");
     CHECK(designer::format_speed(designer::MaxSpeed) == "real time");
+}
+
+namespace {
+
+// make_two_hosts, with PC-1 at 192.168.1.10/24 and PC-2 at 192.168.1.20/24.
+TwoHosts make_addressed_hosts() {
+    TwoHosts net = make_two_hosts();
+    const netsim::Ipv4Prefix pc1{netsim::make_ipv4_address(192, 168, 1, 10), 24};
+    const netsim::Ipv4Prefix pc2{netsim::make_ipv4_address(192, 168, 1, 20), 24};
+    REQUIRE(design::set_interface_ipv4(net.doc, net.pc1, 0, pc1));
+    REQUIRE(design::set_interface_ipv4(net.doc, net.pc2, 0, pc2));
+    return net;
+}
+
+} // namespace
+
+TEST_CASE("run to the next frame stops exactly where a frame starts", "[designer][run]") {
+    using netsim::designer::NextFrameOutcome;
+    const TwoHosts net = make_addressed_hosts();
+    RunSession run = start(net.doc);
+
+    SECTION("at once if none is coming") {
+        CHECK(designer::run_to_next_frame(run) == NextFrameOutcome::NoneComing);
+        CHECK(netsim::current_time(run.simulation) == 0);
+        CHECK(run.paused);
+    }
+    SECTION("through a whole ping, one frame at a time") {
+        REQUIRE(designer::start_ping(run, net.pc1, "192.168.1.20"));
+        // ARP request and reply, then 4 echo requests and 4 replies.
+        for (std::size_t frame = 1; frame <= 10; ++frame) {
+            INFO("frame " << frame);
+            REQUIRE(designer::run_to_next_frame(run) == NextFrameOutcome::Reached);
+            const std::span<const Transmission> sent = netsim::transmissions(run.simulation);
+            REQUIRE(sent.size() == frame);
+            CHECK(netsim::current_time(run.simulation) == sent.back().start_time);
+        }
+        // The requests leave one second apart: the 4th at 3 s, plus the time
+        // ARP took before the first.
+        CHECK(netsim::current_time(run.simulation) > 3 * netsim::Second);
+
+        // Only timers are left (the ARP entries expire in a minute): no frame
+        // is coming, and the run does not move.
+        const SimTime now = netsim::current_time(run.simulation);
+        CHECK(designer::run_to_next_frame(run) == NextFrameOutcome::NoneComing);
+        CHECK(netsim::current_time(run.simulation) == now);
+        CHECK(netsim::transmissions(run.simulation).size() == 10);
+        CHECK(netsim::next_event_time(run.simulation).has_value());
+    }
+}
+
+TEST_CASE("a ping started in the editor prints like Linux's ping", "[designer][run]") {
+    const TwoHosts net = make_addressed_hosts();
+    RunSession run = start(net.doc);
+
+    CHECK(designer::host_address_text(run.simulation.config, net.pc2) == "192.168.1.20");
+    CHECK(designer::ping_terminal(run, net.pc1).empty());
+
+    REQUIRE(designer::start_ping(run, net.pc1, "192.168.1.20"));
+    while (designer::run_to_next_frame(run) == designer::NextFrameOutcome::Reached) {
+    }
+    // The last reply is on its way: let it arrive.
+    netsim::advance_until(run.simulation, netsim::current_time(run.simulation) + (10 * Microsecond),
+                          1000);
+
+    const std::string text = designer::ping_terminal(run, net.pc1);
+    INFO(text);
+    CHECK(text.starts_with("$ ping -c 4 192.168.1.20\n"
+                           "PING 192.168.1.20 (192.168.1.20) 56(84) bytes of data.\n"
+                           "64 bytes from 192.168.1.20: icmp_seq=1 ttl=64 time="));
+    CHECK(text.find("4 packets transmitted, 4 received, 0% packet loss") != std::string::npos);
+}
+
+TEST_CASE("a ping to a wrong address ends with an understandable result", "[designer][run]") {
+    const TwoHosts net = make_addressed_hosts();
+    RunSession run = start(net.doc);
+
+    SECTION("an address nobody has") {
+        REQUIRE(designer::start_ping(run, net.pc1, "192.168.1.30"));
+        netsim::advance_until(run.simulation, 20 * netsim::Second, 100'000);
+        const std::string text = designer::ping_terminal(run, net.pc1);
+        INFO(text);
+        CHECK(text.find("From 192.168.1.10 icmp_seq=1 Destination Host Unreachable") !=
+              std::string::npos);
+        CHECK(text.find("4 packets transmitted, 0 received, +4 errors, 100% packet loss") !=
+              std::string::npos);
+    }
+    SECTION("an address on another subnet, with no gateway") {
+        REQUIRE(designer::start_ping(run, net.pc1, "10.0.0.1"));
+        netsim::advance_until(run.simulation, 20 * netsim::Second, 100'000);
+        CHECK(designer::ping_terminal(run, net.pc1).find("Network is unreachable") !=
+              std::string::npos);
+    }
+    SECTION("a text that is not an address") {
+        const netsim::Result<void> started = designer::start_ping(run, net.pc1, "192.168.1");
+        REQUIRE_FALSE(started);
+        CHECK(started.error().message.starts_with("invalid IPv4 address \"192.168.1\""));
+        CHECK(netsim::next_event_time(run.simulation) == std::nullopt);
+    }
 }

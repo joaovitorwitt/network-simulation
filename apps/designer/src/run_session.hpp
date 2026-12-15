@@ -30,6 +30,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "canvas_view.hpp"
@@ -98,6 +99,49 @@ bool step_run(RunSession& run);
 // Sends a test frame from the first interface of `from` to the MAC address of
 // the first interface of `to`, at the current simulated time.
 [[nodiscard]] Result<void> send_test_frame(RunSession& run, DeviceId from, DeviceId to);
+
+// --- Waiting for the next frame ---------------------------------------------------
+
+// The most events run_to_next_frame looks through before giving up.
+inline constexpr std::uint64_t NextFrameEventBudget = 1'000'000;
+
+enum class NextFrameOutcome : std::uint8_t {
+    Reached,        // the run is at the moment the next frame starts
+    NoneComing,     // no frame will be sent: the run did not move
+    BudgetExceeded, // no frame within NextFrameEventBudget events: the run did not move
+};
+
+// Moves the run to the moment the next frame starts on a cable (or is dropped),
+// and pauses it. A ping sends a request once a second, while a frame crosses a
+// cable in microseconds: this skips the wait in between.
+//
+// Whether a frame is coming is only known by running the network, and timers
+// can still be waiting when none is (an ARP entry that expires in a minute). So
+// it runs a copy of the simulation, event by event, and keeps the copy only if
+// a frame appeared: otherwise the run stays exactly where it was.
+NextFrameOutcome run_to_next_frame(RunSession& run);
+
+// --- Ping -----------------------------------------------------------------------
+
+// Starts a ping from `from` to the address typed in `destination` ("192.0.2.2"),
+// at the current simulated time, with Linux's defaults (4 requests, one a
+// second). Fails when the address cannot be read, or StartPing refuses it.
+[[nodiscard]] Result<void> start_ping(RunSession& run, DeviceId from, std::string_view destination);
+
+// The address of a device's first interface that has one, without its prefix
+// ("192.0.2.2"), to fill in the ping's destination when a host is picked.
+// Empty when the device has none.
+[[nodiscard]] std::string host_address_text(const NetworkConfig& config, DeviceId device);
+
+// Every ping the host started, as a terminal would show them: the command,
+// then what Linux's ping prints so far, and its statistics once it is over.
+//
+//     $ ping -c 4 192.168.1.20
+//     PING 192.168.1.20 (192.168.1.20) 56(84) bytes of data.
+//     64 bytes from 192.168.1.20: icmp_seq=1 ttl=64 time=0.004 ms
+//
+// Empty when the host started none.
+[[nodiscard]] std::string ping_terminal(const RunSession& run, DeviceId host);
 
 // --- Speed --------------------------------------------------------------------
 

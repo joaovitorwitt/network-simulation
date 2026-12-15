@@ -15,6 +15,8 @@
 #include <string>
 
 #include "canvas_panel.hpp"
+#include "properties.hpp"
+#include "properties_panel.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
 
@@ -26,7 +28,9 @@ namespace {
 // refers to panels by these same strings.
 constexpr const char* DiagramPanel = "Diagram";
 constexpr const char* PropertiesPanel = "Properties";
+constexpr const char* ProblemsPanel = "Problems";
 constexpr const char* FramesPanel = "Frames";
+constexpr const char* PingPanel = "Ping";
 
 // Behind the panels; only visible if every panel is undocked and moved away.
 constexpr engine::math::Vec4 BackgroundColor{0.10f, 0.10f, 0.12f, 1.0f};
@@ -35,18 +39,20 @@ constexpr engine::math::Vec4 BackgroundColor{0.10f, 0.10f, 0.12f, 1.0f};
 constexpr ImVec4 ErrorTextColor{1.0f, 0.45f, 0.40f, 1.0f};
 
 // Share of the dock space each side panel takes when the layout is built.
-constexpr float PropertiesWidthRatio = 0.25f;
-constexpr float FramesHeightRatio = 0.30f;
+constexpr float PropertiesWidthRatio = 0.28f;
+constexpr float FramesHeightRatio = 0.32f;
+constexpr float PingWidthRatio = 0.45f;      // of the bottom strip
+constexpr float ProblemsHeightRatio = 0.30f; // of the right column
 
-// Splits the dock space into three areas and puts one panel in each:
+// Splits the dock space into five areas and puts one panel in each:
 //
-//     +--------------------+------------+
-//     |                    |            |
-//     |      Diagram       | Properties |
-//     |                    |            |
-//     +--------------------+            |
-//     |       Frames       |            |
-//     +--------------------+------------+
+//     +-----------------------+------------+
+//     |                       |            |
+//     |        Diagram        | Properties |
+//     |                       |            |
+//     +-----------+-----------+------------+
+//     |  Frames   |   Ping    |  Problems  |
+//     +-----------+-----------+------------+
 //
 // It only says where panels go; ImGui places them when they are created later
 // in the same frame.
@@ -61,12 +67,19 @@ void build_default_layout(ImGuiID dockspace_id, const ImGuiViewport& viewport) {
     ImGuiID center = dockspace_id;
     const ImGuiID right =
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, PropertiesWidthRatio, nullptr, &center);
-    const ImGuiID bottom =
+    ImGuiID bottom =
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, FramesHeightRatio, nullptr, &center);
+    const ImGuiID ping =
+        ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, PingWidthRatio, nullptr, &bottom);
+    ImGuiID properties = right;
+    const ImGuiID problems = ImGui::DockBuilderSplitNode(properties, ImGuiDir_Down,
+                                                         ProblemsHeightRatio, nullptr, &properties);
 
     ImGui::DockBuilderDockWindow(DiagramPanel, center);
-    ImGui::DockBuilderDockWindow(PropertiesPanel, right);
+    ImGui::DockBuilderDockWindow(PropertiesPanel, properties);
+    ImGui::DockBuilderDockWindow(ProblemsPanel, problems);
     ImGui::DockBuilderDockWindow(FramesPanel, bottom);
+    ImGui::DockBuilderDockWindow(PingPanel, ping);
     ImGui::DockBuilderFinish(dockspace_id);
 }
 
@@ -114,16 +127,6 @@ void draw_status_bar(ImGuiViewport& viewport, const StatusMessage& status) {
     ImGui::End();
 }
 
-// One empty panel. ImGui::Begin returns false when the panel is hidden (for
-// example, another tab of the same dock node is in front); its contents are
-// then skipped, but End() is still required.
-void draw_panel(const char* title, const char* placeholder) {
-    if (ImGui::Begin(title)) {
-        ImGui::TextDisabled("%s", placeholder);
-    }
-    ImGui::End();
-}
-
 // Turns the real time since the last drawn frame into simulated time.
 void update_simulation(App& app) {
     // Lap every frame, running or not, so a run never starts with the time
@@ -167,8 +170,14 @@ void draw_interface(App& app) {
     }
     ImGui::End();
 
-    draw_panel(PropertiesPanel, "The selected device's settings will appear here.");
+    // After the Diagram panel, which may have changed the document this frame.
+    refresh_problems(app.problems, app.document.network);
+    const RunSession* run = app.run ? &*app.run : nullptr;
+    draw_properties_panel(PropertiesPanel, app.document, app.canvas.selection, app.properties,
+                          app.problems, run, app.status);
+    draw_problems_panel(ProblemsPanel, app.document, app.problems, app.canvas);
     draw_frames_panel(FramesPanel, app.document, app.run, app.run_panel);
+    draw_ping_panel(PingPanel, app.document, app.run, app.run_panel, app.status);
 }
 
 } // namespace

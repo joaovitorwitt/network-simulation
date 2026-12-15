@@ -1,10 +1,13 @@
 #include <netsim/design/document.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/sim_time.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <optional>
 #include <set>
 
 using netsim::DefaultLinkSpeed;
@@ -262,4 +265,99 @@ TEST_CASE("remove_device fails for a missing device", "[design]") {
     REQUIRE(!missing);
     CHECK(missing.error().message == "cannot remove device 3: it does not exist");
     CHECK(doc == before);
+}
+
+// --- Settings ------------------------------------------------------------------
+
+TEST_CASE("an interface's address can be set and removed", "[design][settings]") {
+    Document doc = two_connected_hosts();
+    const netsim::Ipv4Prefix address{netsim::make_ipv4_address(192, 168, 1, 10), 24};
+
+    SECTION("valid") {
+        REQUIRE(netsim::design::set_interface_ipv4(doc, DeviceId{1}, 0, address));
+        CHECK(device(doc, DeviceId{1}).interfaces[0].ipv4 == address);
+        // An address the network cannot use is still stored: validate() reports it.
+        const netsim::Ipv4Prefix loopback{netsim::make_ipv4_address(127, 0, 0, 1), 8};
+        REQUIRE(netsim::design::set_interface_ipv4(doc, DeviceId{1}, 0, loopback));
+        CHECK_FALSE(validate(doc.network).empty());
+        REQUIRE(netsim::design::set_interface_ipv4(doc, DeviceId{1}, 0, std::nullopt));
+        CHECK_FALSE(device(doc, DeviceId{1}).interfaces[0].ipv4.has_value());
+    }
+    SECTION("invalid: nothing changes") {
+        const Document before = doc;
+        const netsim::Ipv4Prefix too_long{netsim::make_ipv4_address(192, 168, 1, 10), 33};
+        CHECK_FALSE(netsim::design::set_interface_ipv4(doc, DeviceId{1}, 0, too_long));
+        CHECK_FALSE(netsim::design::set_interface_ipv4(doc, DeviceId{1}, 1, address));
+        CHECK(doc == before);
+    }
+    SECTION("a device that does not exist") {
+        const Document before = doc;
+        const Result<void> result =
+            netsim::design::set_interface_ipv4(doc, DeviceId{9}, 0, address);
+        REQUIRE_FALSE(result);
+        CHECK(result.error().message == "cannot set the address of device 9: it does not exist");
+        CHECK(doc == before);
+    }
+}
+
+TEST_CASE("a device's default gateway can be set and removed", "[design][settings]") {
+    Document doc = two_connected_hosts();
+    const netsim::Ipv4Address gateway = netsim::make_ipv4_address(192, 168, 1, 1);
+
+    SECTION("valid") {
+        REQUIRE(netsim::design::set_default_gateway(doc, DeviceId{2}, gateway));
+        CHECK(device(doc, DeviceId{2}).default_gateway == gateway);
+        REQUIRE(netsim::design::set_default_gateway(doc, DeviceId{2}, std::nullopt));
+        CHECK_FALSE(device(doc, DeviceId{2}).default_gateway.has_value());
+    }
+    SECTION("a gateway outside every subnet is stored; validate() warns about it") {
+        REQUIRE(netsim::design::set_default_gateway(doc, DeviceId{2}, gateway));
+        CHECK_FALSE(validate(doc.network).empty());
+    }
+    SECTION("a device that does not exist") {
+        const Document before = doc;
+        CHECK_FALSE(netsim::design::set_default_gateway(doc, DeviceId{9}, gateway));
+        CHECK(doc == before);
+    }
+}
+
+TEST_CASE("a link's speed, delay and queue can be changed", "[design][settings]") {
+    Document doc = two_connected_hosts();
+    const LinkId link{1};
+    using netsim::LinkSpeed;
+    using netsim::Microsecond;
+    using netsim::design::MaxPropagationDelay;
+
+    SECTION("valid") {
+        REQUIRE(netsim::design::set_link_speed(doc, link, LinkSpeed::Mbps10));
+        REQUIRE(netsim::design::set_propagation_delay(doc, link, 5 * Microsecond));
+        REQUIRE(netsim::design::set_queue_capacity(doc, link, 0));
+        const LinkConfig* changed = find_link(doc, link);
+        REQUIRE(changed != nullptr);
+        CHECK(changed->speed == LinkSpeed::Mbps10);
+        CHECK(changed->propagation_delay == 5 * Microsecond);
+        CHECK(changed->queue_capacity == 0);
+        REQUIRE(netsim::design::set_propagation_delay(doc, link, MaxPropagationDelay));
+    }
+    SECTION("invalid: nothing changes") {
+        const Document before = doc;
+        // A value outside the enum, as a bug or a damaged file could give: the
+        // point of the test.
+        // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+        const auto not_a_speed = static_cast<LinkSpeed>(42);
+        const Result<void> speed = netsim::design::set_link_speed(doc, link, not_a_speed);
+        REQUIRE_FALSE(speed);
+        CHECK(speed.error().message ==
+              "cannot set the speed of link 1 to 42 Mb/s: it must be 10, 100 or 1000");
+        CHECK_FALSE(netsim::design::set_propagation_delay(doc, link, MaxPropagationDelay + 1));
+        CHECK(doc == before);
+    }
+    SECTION("a link that does not exist") {
+        const Document before = doc;
+        const LinkId missing{7};
+        CHECK_FALSE(netsim::design::set_link_speed(doc, missing, LinkSpeed::Mbps100));
+        CHECK_FALSE(netsim::design::set_propagation_delay(doc, missing, Microsecond));
+        CHECK_FALSE(netsim::design::set_queue_capacity(doc, missing, 5));
+        CHECK(doc == before);
+    }
 }

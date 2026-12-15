@@ -115,7 +115,7 @@ next device is still 3, so an old reference to device 2 can never point at a dif
 | `id` | id | Unique among the links. |
 | `a`, `b` | object | The two ends. `device`: a device id; `interface`: the name of one of its interfaces. |
 | `speed_mbps` | integer | `10`, `100` or `1000` (megabits per second). |
-| `propagation_delay_ns` | integer | How long a bit takes to cross the cable, in nanoseconds (0 or more). |
+| `propagation_delay_ns` | integer | How long a bit takes to cross the cable, in nanoseconds (0 to 1000000000, one second). |
 | `queue_capacity` | integer | How many frames may wait to be sent at each end (0 to 4294967295). |
 
 ## Reading a file

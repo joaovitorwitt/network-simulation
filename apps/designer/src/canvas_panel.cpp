@@ -3,6 +3,7 @@
 #include <engine/math/vec2.hpp>
 #include <engine/render/camera_2d.hpp>
 #include <netsim/design/document.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
 #include <netsim/simulation.hpp>
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -34,6 +36,8 @@ constexpr float GridCoarsening = 5.0f;
 
 // Sizes in world units: they grow and shrink with the zoom.
 constexpr float NameFontSize = 16.0f;
+constexpr float AddressFontSize = 13.0f;
+constexpr float AddressGap = 3.0f; // between a host's box and its address
 constexpr float HostRounding = 6.0f;
 constexpr float LinkThickness = 2.0f;
 // A frame on a cable: a small rectangle with its number next to it.
@@ -56,6 +60,7 @@ constexpr ImVec4 LinkColor{0.62f, 0.66f, 0.72f, 1.0f};
 constexpr ImVec4 HostFillColor{0.22f, 0.32f, 0.46f, 1.0f};
 constexpr ImVec4 HostBorderColor{0.45f, 0.58f, 0.75f, 1.0f};
 constexpr ImVec4 TextColor{0.95f, 0.95f, 0.95f, 1.0f};
+constexpr ImVec4 AddressColor{0.70f, 0.76f, 0.84f, 1.0f};
 constexpr ImVec4 HoverColor{0.85f, 0.88f, 0.95f, 1.0f};
 constexpr ImVec4 SelectionColor{1.00f, 0.75f, 0.25f, 1.0f};
 constexpr ImVec4 CableColor{0.40f, 0.85f, 0.50f, 1.0f};
@@ -395,6 +400,20 @@ void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Doc
         const ImVec2 text_position{screen_center.x - (text_size.x / 2.0f),
                                    screen_center.y - (text_size.y / 2.0f)};
         draw_list.AddText(font, font_size, text_position, to_u32(TextColor), device.name.c_str());
+
+        // Its address, centered under the box.
+        const std::optional<Ipv4Prefix> ipv4 =
+            device.interfaces.empty() ? std::nullopt : device.interfaces.front().ipv4;
+        if (ipv4.has_value()) {
+            const std::string address = to_string(*ipv4);
+            const float address_size = AddressFontSize * zoom;
+            const ImVec2 address_extent = font->CalcTextSizeA(
+                address_size, std::numeric_limits<float>::max(), 0.0f, address.c_str());
+            const ImVec2 address_position{screen_center.x - (address_extent.x / 2.0f),
+                                          bottom_right.y + (AddressGap * zoom)};
+            draw_list.AddText(font, address_size, address_position, to_u32(AddressColor),
+                              address.c_str());
+        }
     }
 }
 

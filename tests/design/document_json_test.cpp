@@ -222,6 +222,12 @@ TEST_CASE("files that cannot be represented are refused, naming the place", "[de
         INFO(message);
         CHECK(contains(message, "links[0].propagation_delay_ns: must be between 0 and"));
     }
+    SECTION("a delay above one second") {
+        const std::string message = load_error(valid_file_with(
+            R"("propagation_delay_ns": 500)", R"("propagation_delay_ns": 1000000001)"));
+        INFO(message);
+        CHECK(contains(message, "links[0].propagation_delay_ns: must be between 0 and 1000000000"));
+    }
     SECTION("a next device id that is already in use") {
         const std::string message =
             load_error(valid_file_with(R"("next_device_id": 3)", R"("next_device_id": 2)"));

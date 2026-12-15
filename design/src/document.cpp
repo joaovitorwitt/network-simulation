@@ -1,8 +1,10 @@
 #include <netsim/assert.hpp>
 #include <netsim/design/document.hpp>
+#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/sim_time.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -31,6 +33,19 @@ DeviceConfig* find_device_mutable(Document& doc, DeviceId id) {
         }
     }
     return nullptr;
+}
+
+LinkConfig* find_link_mutable(Document& doc, LinkId id) {
+    for (LinkConfig& link : doc.network.links) {
+        if (link.id == id) {
+            return &link;
+        }
+    }
+    return nullptr;
+}
+
+std::string describe_link(LinkId id) {
+    return "link " + std::to_string(id.value);
 }
 
 bool name_taken(const Document& doc, const std::string& name) {
@@ -202,6 +217,79 @@ Result<void> remove_link(Document& doc, LinkId link) {
         return Error{"cannot remove link " + std::to_string(link.value) + ": it does not exist"};
     }
     std::erase_if(doc.network.links, [&](const LinkConfig& config) { return config.id == link; });
+    return ok();
+}
+
+Result<void> set_interface_ipv4(Document& doc, DeviceId device, std::uint32_t interface_index,
+                                std::optional<Ipv4Prefix> ipv4) {
+    DeviceConfig* target = find_device_mutable(doc, device);
+    if (target == nullptr) {
+        const std::string message =
+            "cannot set the address of " + describe_device(device) + ": it does not exist";
+        return Error{message};
+    }
+    if (interface_index >= target->interfaces.size()) {
+        const std::string message = "cannot set the address of \"" + target->name +
+                                    "\": it has no interface " + std::to_string(interface_index);
+        return Error{message};
+    }
+    if (ipv4.has_value() && ipv4->length > Ipv4MaxPrefixLength) {
+        const std::string message =
+            "cannot set the address of \"" + target->name + "\": a prefix is at most 32 bits long";
+        return Error{message};
+    }
+    target->interfaces[interface_index].ipv4 = ipv4;
+    return ok();
+}
+
+Result<void> set_default_gateway(Document& doc, DeviceId device,
+                                 std::optional<Ipv4Address> gateway) {
+    DeviceConfig* target = find_device_mutable(doc, device);
+    if (target == nullptr) {
+        const std::string message =
+            "cannot set the gateway of " + describe_device(device) + ": it does not exist";
+        return Error{message};
+    }
+    target->default_gateway = gateway;
+    return ok();
+}
+
+Result<void> set_link_speed(Document& doc, LinkId link, LinkSpeed speed) {
+    LinkConfig* target = find_link_mutable(doc, link);
+    if (target == nullptr) {
+        return Error{"cannot set the speed of " + describe_link(link) + ": it does not exist"};
+    }
+    switch (speed) {
+        case LinkSpeed::Mbps10:
+        case LinkSpeed::Mbps100:
+        case LinkSpeed::Mbps1000:
+            target->speed = speed;
+            return ok();
+    }
+    const std::string message = "cannot set the speed of " + describe_link(link) + " to " +
+                                std::to_string(static_cast<unsigned>(speed)) +
+                                " Mb/s: it must be 10, 100 or 1000";
+    return Error{message};
+}
+
+Result<void> set_propagation_delay(Document& doc, LinkId link, SimTime delay) {
+    LinkConfig* target = find_link_mutable(doc, link);
+    if (target == nullptr) {
+        return Error{"cannot set the delay of " + describe_link(link) + ": it does not exist"};
+    }
+    if (delay > MaxPropagationDelay) {
+        return Error{"cannot set the delay of " + describe_link(link) + ": it is at most 1 s"};
+    }
+    target->propagation_delay = delay;
+    return ok();
+}
+
+Result<void> set_queue_capacity(Document& doc, LinkId link, std::uint32_t capacity) {
+    LinkConfig* target = find_link_mutable(doc, link);
+    if (target == nullptr) {
+        return Error{"cannot set the queue of " + describe_link(link) + ": it does not exist"};
+    }
+    target->queue_capacity = capacity;
     return ok();
 }
 

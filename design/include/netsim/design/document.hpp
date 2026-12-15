@@ -36,11 +36,15 @@
 // addresses, and since device ids are never reused, no two interfaces share
 // one.
 
+#include <netsim/ipv4_address.hpp>
+#include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/sim_time.hpp>
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace netsim::design {
@@ -109,5 +113,43 @@ Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b);
 
 // Removes a link; the two interfaces become free. Fails when it does not exist.
 Result<void> remove_link(Document& doc, LinkId link);
+
+// --- Settings ------------------------------------------------------------------
+//
+// These change one setting. They refuse only values the setting cannot hold
+// (a prefix longer than 32 bits, a speed that is not an Ethernet speed);
+// values that are possible but wrong for the network, such as 127.0.0.1 or a
+// gateway outside every subnet, are accepted and reported by validate(), so
+// the editor can show what is wrong next to the design that has it.
+
+// Sets the IPv4 address and prefix of one interface; empty removes it. Fails
+// when the device or the interface does not exist, or when the prefix length
+// is above 32.
+Result<void> set_interface_ipv4(Document& doc, DeviceId device, std::uint32_t interface_index,
+                                std::optional<Ipv4Prefix> ipv4);
+
+// Sets a device's default gateway; empty removes it. Fails when the device
+// does not exist.
+Result<void> set_default_gateway(Document& doc, DeviceId device,
+                                 std::optional<Ipv4Address> gateway);
+
+// Sets a link's speed. Fails when the link does not exist, or when speed is not
+// one of the LinkSpeed values.
+Result<void> set_link_speed(Document& doc, LinkId link, LinkSpeed speed);
+
+// Sets a link's propagation delay. Fails when the link does not exist, or when
+// the delay is above MaxPropagationDelay.
+Result<void> set_propagation_delay(Document& doc, LinkId link, SimTime delay);
+
+// Sets how many frames may wait to be sent on each side of a link; 0 means a
+// frame that finds the cable busy is dropped. Fails when the link does not
+// exist.
+Result<void> set_queue_capacity(Document& doc, LinkId link, std::uint32_t capacity);
+
+// The longest propagation delay the editor accepts for a link: one second. A
+// link to a geostationary satellite, among the longest real ones, takes about
+// 0.12 s (36 000 km at the speed of light), so this is plenty, and it keeps
+// a mistyped "5000000000000" from making a link that never delivers.
+inline constexpr SimTime MaxPropagationDelay = 1 * Second;
 
 } // namespace netsim::design

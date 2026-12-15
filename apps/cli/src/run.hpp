@@ -28,18 +28,14 @@
 // Frame lines follow the columns of tshark (number, time, source, destination,
 // protocol, length, info), with "->" for its arrow. They are the frames of the
 // pcap, numbered as Wireshark numbers them. The ping part follows Linux's
-// ping(8) from iputils: the same lines, the same rounding (times are cut to
-// microseconds, as iputils measures them), the same statistics.
+// ping(8) from iputils (<netsim/ping_text.hpp>).
 //
 // Every number is printed with integer arithmetic, so the text is the same,
 // byte for byte, on every platform: the golden test compares it.
 
 #include <netsim/design/document.hpp>
-#include <netsim/ipv4_address.hpp>
-#include <netsim/ping.hpp>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,12 +59,5 @@ struct RunReport {
 // when the network has errors, or the ping names no device, a device whose name
 // is used twice, or something StartPing refuses.
 [[nodiscard]] RunReport run_design(const design::Document& doc, const RunOptions& options);
-
-// The ping part of the report, from "PING" to the statistics. Exposed for
-// cli_tests, which build runs that a real network can hardly produce.
-// source_address is the pinging host's own address, if it has one: Linux
-// names it in "From ... Destination Host Unreachable".
-[[nodiscard]] std::string ping_report(const PingRun& run,
-                                      const std::optional<Ipv4Address>& source_address);
 
 } // namespace netsim::cli
