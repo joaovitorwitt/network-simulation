@@ -147,9 +147,9 @@ Result<void> write_end(JsonObjectBuilder link, std::string_view key, const Docum
 }
 
 Result<void> write_link(JsonArrayBuilder links, const Document& doc, const LinkConfig& link) {
-    if (link.propagation_delay > static_cast<SimTime>(std::numeric_limits<std::int64_t>::max())) {
-        const std::string message =
-            "link " + std::to_string(link.id.value) + " has a delay too large to write";
+    if (link.propagation_delay > MaxPropagationDelay) {
+        const std::string message = "link " + std::to_string(link.id.value) +
+                                    " has a delay above one second (MaxPropagationDelay)";
         return Error{message};
     }
     const JsonObjectBuilder object = engine::data::json_push_object(links);
@@ -522,7 +522,7 @@ Result<LinkConfig> read_link(const JsonValue& object, const Document& doc) {
     }
     link.speed = speed.value();
     Result<std::int64_t> delay =
-        integer_field(object, DelayKey, 0, std::numeric_limits<std::int64_t>::max());
+        integer_field(object, DelayKey, 0, static_cast<std::int64_t>(MaxPropagationDelay));
     if (!delay) {
         return delay.error();
     }
