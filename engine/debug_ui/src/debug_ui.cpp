@@ -38,6 +38,7 @@ namespace detail {
 struct DebugUiState {
     platform::Platform* platform = nullptr; // not owned; to remove the event hook
     bool in_frame = false;
+    ImFont* monospace_font = nullptr; // owned by ImGui's font atlas
 };
 
 void DebugUiStateDeleter::operator()(DebugUiState* state) const {
@@ -74,6 +75,18 @@ core::Result<DebugUi> init_debug_ui(platform::Platform& platform, platform::Wind
         core::log_warning("debug UI: could not load font '{}', using the built-in one",
                           desc.font_path);
     }
+    ImFont* monospace = nullptr;
+    if (!desc.monospace_font_path.empty()) {
+        // The first font added is the UI's: keep ImGui's own if none was given.
+        if (io.Fonts->Fonts.empty()) {
+            io.Fonts->AddFontDefault();
+        }
+        monospace = io.Fonts->AddFontFromFileTTF(desc.monospace_font_path.c_str(),
+                                                 desc.monospace_font_size);
+        if (monospace == nullptr) {
+            core::log_warning("debug UI: could not load font '{}'", desc.monospace_font_path);
+        }
+    }
 
     // The backends: SDL3 for input, OpenGL 3 for drawing. The context handle
     // is SDL's OpenGL context (an SDL_GLContext).
@@ -92,6 +105,7 @@ core::Result<DebugUi> init_debug_ui(platform::Platform& platform, platform::Wind
 
     auto state = std::make_unique<detail::DebugUiState>();
     state->platform = &platform;
+    state->monospace_font = monospace;
     return DebugUi{
         .state =
             std::unique_ptr<detail::DebugUiState, detail::DebugUiStateDeleter>{state.release()},
@@ -123,6 +137,11 @@ bool wants_mouse(const DebugUi& ui) {
 bool wants_keyboard(const DebugUi& ui) {
     NETSIM_ASSERT(ui.state != nullptr, "wants_keyboard needs a live DebugUi");
     return ImGui::GetIO().WantCaptureKeyboard;
+}
+
+ImFont* monospace_font(const DebugUi& ui) {
+    NETSIM_ASSERT(ui.state != nullptr, "monospace_font needs a live DebugUi");
+    return ui.state->monospace_font;
 }
 
 } // namespace engine::debug_ui

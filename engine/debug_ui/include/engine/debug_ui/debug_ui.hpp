@@ -30,6 +30,9 @@
 #include "engine/platform/window.hpp"
 #include "engine/render/context.hpp"
 
+// ImGui's font type; code that uses one includes <imgui.h>.
+struct ImFont;
+
 namespace engine::debug_ui {
 
 namespace detail {
@@ -47,6 +50,10 @@ struct DebugUiDesc {
     // A TrueType font for the UI. Empty: ImGui's small built-in pixel font.
     std::string font_path;
     f32 font_size = 16.0f;
+    // A second, monospace font, for text whose characters must line up in
+    // columns (a hexadecimal dump). Empty: none; monospace_font() returns null.
+    std::string monospace_font_path;
+    f32 monospace_font_size = 16.0f;
     // Let ImGui windows dock into each other and into a dock space
     // (ImGui::DockSpaceOverViewport), like the panels of an IDE (ADR-0011).
     // Separate operating system windows (multi-viewport) stay off.
@@ -71,5 +78,10 @@ void end_debug_ui_frame(DebugUi& ui);
 
 [[nodiscard]] bool wants_mouse(const DebugUi& ui);
 [[nodiscard]] bool wants_keyboard(const DebugUi& ui);
+
+// The monospace font of DebugUiDesc, to pass to ImGui::PushFont(font, 0.0f).
+// Null when none was asked for or it could not be loaded: then keep the UI's
+// font, which is not monospace.
+[[nodiscard]] ImFont* monospace_font(const DebugUi& ui);
 
 } // namespace engine::debug_ui
