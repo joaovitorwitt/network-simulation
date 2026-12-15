@@ -16,6 +16,7 @@ target_sources(netsim_core PRIVATE
     src/network_config.cpp
     src/pcap.cpp
     src/ping.cpp
+    src/ping_text.cpp
     src/sim_time.cpp
     src/simulation.cpp
     src/version.cpp
