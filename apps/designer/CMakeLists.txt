@@ -5,6 +5,7 @@
 # so designer_tests can check them without a window.
 add_library(designer_logic STATIC
     src/canvas_view.cpp
+    src/properties.cpp
     src/run_session.cpp
 )
 target_include_directories(designer_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
