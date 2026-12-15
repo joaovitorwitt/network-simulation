@@ -341,8 +341,11 @@ TEST_CASE("a link's speed, delay and queue can be changed", "[design][settings]"
     }
     SECTION("invalid: nothing changes") {
         const Document before = doc;
-        const Result<void> speed =
-            netsim::design::set_link_speed(doc, link, static_cast<LinkSpeed>(42));
+        // A value outside the enum, as a bug or a damaged file could give: the
+        // point of the test.
+        // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+        const auto not_a_speed = static_cast<LinkSpeed>(42);
+        const Result<void> speed = netsim::design::set_link_speed(doc, link, not_a_speed);
         REQUIRE_FALSE(speed);
         CHECK(speed.error().message ==
               "cannot set the speed of link 1 to 42 Mb/s: it must be 10, 100 or 1000");

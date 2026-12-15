@@ -37,6 +37,7 @@
 // one.
 
 #include <netsim/ipv4_address.hpp>
+#include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>

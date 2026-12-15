@@ -1,5 +1,4 @@
 #include <netsim/ipv4_address.hpp>
-#include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
 #include <netsim/ping_text.hpp>
 #include <netsim/sim_time.hpp>

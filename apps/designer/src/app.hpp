@@ -18,6 +18,7 @@
 #include <optional>
 
 #include "canvas_panel.hpp"
+#include "properties.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
 
@@ -42,6 +43,10 @@ struct App {
     CanvasState canvas{};
     // The status bar's text: what the last action did, or why it failed.
     StatusMessage status{};
+    // The text being typed in the Properties panel, and what validate() says
+    // about the design (checked again only when it changes).
+    PropertiesState properties{};
+    ProblemList problems{};
 
     // The current run, empty in Edit mode (ADR-0009), and its controls.
     std::optional<RunSession> run = std::nullopt;

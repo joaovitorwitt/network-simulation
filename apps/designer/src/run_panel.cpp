@@ -19,6 +19,7 @@
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
 #include "run_session.hpp"
+#include "text_input.hpp"
 
 namespace netsim::designer {
 
@@ -31,6 +32,7 @@ constexpr ImVec4 WarningColor{0.95f, 0.80f, 0.35f, 1.0f};
 
 constexpr float SpeedSliderWidth = 160.0f;
 constexpr float DeviceListWidth = 120.0f;
+constexpr float AddressFieldWidth = 120.0f;
 
 void set_status(StatusMessage& status, std::string text) {
     status = StatusMessage{.text = std::move(text), .is_error = false};
@@ -63,6 +65,20 @@ void choose_default_devices(const NetworkConfig& config, RunPanelState& panel) {
     if (!has_device(config, panel.send_to)) {
         panel.send_to = (config.devices.size() > 1) ? config.devices[1].id : config.devices[0].id;
     }
+    if (!has_device(config, panel.ping_from)) {
+        panel.ping_from = config.devices.front().id;
+    }
+    if (panel.ping_to.empty()) {
+        // The first other host that has an address.
+        for (const DeviceConfig& device : config.devices) {
+            if (device.id != panel.ping_from) {
+                panel.ping_to = host_address_text(config, device.id);
+            }
+            if (!panel.ping_to.empty()) {
+                break;
+            }
+        }
+    }
 }
 
 void start(const design::Document& doc, std::optional<RunSession>& run, RunPanelState& panel,
@@ -81,8 +97,9 @@ void start(const design::Document& doc, std::optional<RunSession>& run, RunPanel
     canvas.drag = Drag::None;
     canvas.cable_start.reset();
     panel.frames_seen = 0;
+    panel.ping_text_seen = 0;
     choose_default_devices(run->simulation.config, panel);
-    set_status(status, "Running. Send a test frame and watch it cross the cable.");
+    set_status(status, "Running. Ping from the Ping panel, then press Next frame to follow it.");
 }
 
 void draw_device_list(const char* id, const design::Document& doc, const NetworkConfig& config,
@@ -129,6 +146,33 @@ void draw_send_controls(const design::Document& doc, RunSession& run, RunPanelSt
                                    format_seconds(now) + " s");
         }
     }
+}
+
+void next_frame(RunSession& run, const design::Document& doc, StatusMessage& status) {
+    switch (run_to_next_frame(run)) {
+        case NextFrameOutcome::Reached: {
+            const Transmission& frame = transmissions(run.simulation).back();
+            set_status(status, "Paused at " + format_seconds(frame.start_time) + " s: frame " +
+                                   std::to_string(frame.number) + " leaves " +
+                                   device_name(doc, frame.sender));
+            return;
+        }
+        case NextFrameOutcome::NoneComing:
+            set_status(status, "No frame is coming: nothing will be sent until you ping or send "
+                               "a test frame");
+            return;
+        case NextFrameOutcome::BudgetExceeded:
+            set_error(status, "No frame within " + std::to_string(NextFrameEventBudget) +
+                                  " events: the run stays where it was");
+            return;
+    }
+}
+
+// Grey text that wraps at the panel's edge, for what a panel shows while empty.
+void hint_text(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
 }
 
 // The window that lists why a Run was refused.
@@ -192,6 +236,13 @@ void draw_run_controls(const design::Document& doc, std::optional<RunSession>& r
             set_status(status, "Paused: nothing left to do, no event is waiting");
         }
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Next frame")) {
+        next_frame(session, doc, status);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Skip ahead to the moment the next frame is sent, and pause.");
+    }
 
     // Speed: an index into the list of steps, so the slider moves on a
     // logarithmic scale (each notch about doubles the speed).
@@ -224,7 +275,7 @@ void draw_frames_panel(const char* title, const design::Document& doc,
         return;
     }
     if (!run) {
-        ImGui::TextDisabled("Press Run, then send a test frame: every frame sent appears here.");
+        hint_text("Press Run, then send a test frame: every frame sent appears here.");
         ImGui::End();
         return;
     }
@@ -283,6 +334,86 @@ void draw_frames_panel(const char* title, const design::Document& doc,
     panel.frames_seen = record.size();
 
     ImGui::EndTable();
+    ImGui::End();
+}
+
+void draw_ping_panel(const char* title, const design::Document& doc, std::optional<RunSession>& run,
+                     RunPanelState& panel, StatusMessage& status) {
+    if (!ImGui::Begin(title)) {
+        ImGui::End();
+        return;
+    }
+    if (!run) {
+        hint_text("Press Run, then ping from one host to another: the replies appear "
+                  "here, as in a terminal.");
+        ImGui::End();
+        return;
+    }
+    RunSession& session = *run;
+    const NetworkConfig& config = session.simulation.config;
+    if (config.devices.empty()) {
+        ImGui::TextDisabled("Add hosts to the design to ping.");
+        ImGui::End();
+        return;
+    }
+
+    // From [PC-1 v] to [192.168.1.20] [Host v] [Ping]
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("From");
+    ImGui::SameLine();
+    draw_device_list("##ping_from", doc, config, panel.ping_from);
+    ImGui::SameLine();
+    ImGui::TextUnformatted("to");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(AddressFieldWidth);
+    input_text("##ping_to", "address", panel.ping_to);
+    ImGui::SameLine();
+    // Picking a host fills in its address, as typing it would. Only the
+    // arrow is shown, to keep the row short.
+    if (ImGui::BeginCombo("##ping_pick", "", ImGuiComboFlags_NoPreview)) {
+        for (const DeviceConfig& device : config.devices) {
+            const std::string address = host_address_text(config, device.id);
+            const std::string label = device.name + (address.empty() ? "  (no address)" : "");
+            if (ImGui::Selectable(label.c_str(), false) && !address.empty()) {
+                panel.ping_to = address;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Ping a host: fills in its address");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Ping")) {
+        if (const Result<void> started = start_ping(session, panel.ping_from, panel.ping_to);
+            !started) {
+            set_error(status, "Cannot ping: " + started.error().message);
+        } else {
+            set_status(status, std::string{"Ping from "} + device_name(doc, panel.ping_from) +
+                                   " to " + panel.ping_to + " at " +
+                                   format_seconds(current_time(session.simulation)) +
+                                   " s. Press Next frame to follow it.");
+        }
+    }
+
+    // The terminal: what ping printed on the chosen host, so far.
+    const std::string text = ping_terminal(session, panel.ping_from);
+    const ImGuiChildFlags child_flags = ImGuiChildFlags_Borders;
+    if (ImGui::BeginChild("terminal", ImVec2{0.0f, 0.0f}, child_flags,
+                          ImGuiWindowFlags_HorizontalScrollbar)) {
+        if (text.empty()) {
+            ImGui::TextDisabled("%s has not pinged yet.", device_name(doc, panel.ping_from));
+        } else {
+            const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
+            ImGui::TextUnformatted(text.c_str());
+            // Follow new lines, as a terminal does, unless the user scrolled up.
+            if (text.size() != panel.ping_text_seen && at_end) {
+                ImGui::SetScrollHereY(1.0f);
+            }
+        }
+        panel.ping_text_seen = text.size();
+    }
+    ImGui::EndChild();
     ImGui::End();
 }
 

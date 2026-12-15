@@ -8,6 +8,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -145,8 +146,11 @@ std::string device_field_text(const DeviceConfig& device, Field field) {
         case Field::Name:
             return device.name;
         case Field::Address:
-            if (!device.interfaces.empty() && device.interfaces.front().ipv4.has_value()) {
-                return to_string(*device.interfaces.front().ipv4);
+            if (device.interfaces.empty()) {
+                return {};
+            }
+            if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces.front().ipv4) {
+                return to_string(*ipv4);
             }
             return {};
         case Field::Gateway:
