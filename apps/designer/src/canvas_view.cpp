@@ -66,6 +66,27 @@ engine::render::Camera2D zoom_at(const engine::render::Camera2D& camera,
     };
 }
 
+engine::render::Camera2D camera_centered(const design::Document& doc,
+                                         engine::math::Vec2 view_size) {
+    if (doc.positions.empty()) {
+        return engine::render::Camera2D{};
+    }
+    // The box around every device's center.
+    engine::math::Vec2 low = to_vec2(doc.positions.begin()->second);
+    engine::math::Vec2 high = low;
+    for (const auto& [device, position] : doc.positions) {
+        low.x = std::min(low.x, position.x);
+        low.y = std::min(low.y, position.y);
+        high.x = std::max(high.x, position.x);
+        high.y = std::max(high.y, position.y);
+    }
+    const engine::math::Vec2 middle = (low + high) * 0.5f;
+    return engine::render::Camera2D{
+        .position = middle - (view_size * 0.5f),
+        .zoom = 1.0f,
+    };
+}
+
 engine::math::Vec2 snap_to_grid(engine::math::Vec2 point, float spacing) {
     return engine::math::Vec2{
         std::round(point.x / spacing) * spacing,

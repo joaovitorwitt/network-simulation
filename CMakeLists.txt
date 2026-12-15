@@ -91,8 +91,8 @@ if(NETSIM_BUILD_APPS)
     if(NETSIM_BUILD_DATA)
         add_subdirectory(apps/cli)
     endif()
-    # The editor draws its whole interface with Dear ImGui.
-    if(NETSIM_BUILD_DEBUG_UI)
+    # The editor draws its whole interface with Dear ImGui and saves designs as JSON.
+    if(NETSIM_BUILD_DEBUG_UI AND NETSIM_BUILD_DATA)
         add_subdirectory(apps/designer)
     endif()
 endif()

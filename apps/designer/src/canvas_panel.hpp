@@ -64,6 +64,10 @@ struct CanvasState {
     // With the Cable tool, the first device clicked; empty before the first
     // click and after the second.
     std::optional<DeviceId> cable_start;
+
+    // Set when a design is opened: the next frame moves the camera to show
+    // it (camera_centered), once the canvas's size is known.
+    bool center_on_design = false;
 };
 
 // The flags the Diagram panel's window needs: the wheel zooms the canvas, it

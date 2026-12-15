@@ -15,6 +15,7 @@
 #include <string>
 
 #include "canvas_panel.hpp"
+#include "file_menu.hpp"
 #include "frames_panel.hpp"
 #include "properties.hpp"
 #include "properties_panel.hpp"
@@ -92,9 +93,7 @@ void draw_menu_bar(App& app) {
         return;
     }
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Exit", "Alt+F4")) {
-            app.running = false;
-        }
+        draw_file_menu_items(app);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -183,17 +182,18 @@ void draw_interface(App& app) {
     draw_frames_panel(FramesPanel, app.document, app.run, app.frames, app.canvas,
                       engine::debug_ui::monospace_font(*app.ui));
     draw_ping_panel(PingPanel, app.document, app.run, app.run_panel, app.status);
+
+    // Last: the question and error windows go on top of the panels.
+    update_file_commands(app);
 }
 
 } // namespace
 
 void run_frame(App& app) {
-    // Window close button, Alt+F4. ImGui receives the same events through the
-    // debug UI's event hook.
+    // ImGui receives the same events through the debug UI's event hook. The
+    // window's close button (input.quit_requested) is handled by the File menu,
+    // which asks about unsaved changes first.
     engine::platform::poll_events(*app.platform, app.input);
-    if (app.input.quit_requested) {
-        app.running = false;
-    }
 
     engine::render::begin_frame(*app.context, *app.window);
     engine::render::clear(*app.context, BackgroundColor);

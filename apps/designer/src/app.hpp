@@ -18,6 +18,8 @@
 #include <optional>
 
 #include "canvas_panel.hpp"
+#include "document_file.hpp"
+#include "file_menu.hpp"
 #include "frames_panel.hpp"
 #include "properties.hpp"
 #include "run_panel.hpp"
@@ -33,7 +35,8 @@ struct App {
     engine::debug_ui::DebugUi* ui = nullptr;
 
     engine::platform::Input input{};
-    // Becomes false when the user closes the window or picks File > Exit.
+    // Becomes false when the user closes the window or picks File > Exit, and
+    // any unsaved changes were saved or discarded.
     bool running = true;
     // False until the panels have been put in their default places. Set back to
     // false by View > Reset layout.
@@ -41,6 +44,9 @@ struct App {
 
     // The design being edited, and the Diagram panel's view of it.
     design::Document document{};
+    // The file it is saved in, and the File menu (New, Open, Save, Export).
+    DocumentFile file{};
+    FileMenuState file_menu{};
     CanvasState canvas{};
     // The status bar's text: what the last action did, or why it failed.
     StatusMessage status{};

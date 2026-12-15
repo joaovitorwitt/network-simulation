@@ -84,6 +84,12 @@ struct Item {
 [[nodiscard]] engine::render::Camera2D zoom_at(const engine::render::Camera2D& camera,
                                                engine::math::Vec2 view_point, float new_zoom);
 
+// The camera, at zoom 1, that shows the middle of the design's devices at the
+// middle of a view of view_size: used when a design is opened. An empty
+// design gets the default camera, like a new one.
+[[nodiscard]] engine::render::Camera2D camera_centered(const design::Document& doc,
+                                                       engine::math::Vec2 view_size);
+
 // Where a frame is drawn on the cable from the host centered on `from` to the
 // host centered on `to`, at `progress` (0 to 1) of its way. The frame travels
 // the visible part of the cable, from the edge of one rectangle to the edge of
