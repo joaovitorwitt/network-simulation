@@ -14,6 +14,7 @@ set(SDL_EXAMPLES OFF)      # SDL's own examples, not needed
 FetchContent_MakeAvailable(SDL3)
 
 add_library(engine_platform STATIC
+    src/file_dialog.cpp
     src/input.cpp
     src/paths.cpp
     src/platform.cpp
