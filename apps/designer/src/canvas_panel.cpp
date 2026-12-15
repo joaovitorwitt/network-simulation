@@ -523,9 +523,14 @@ void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* r
     // the mouse leaves the panel, which is what a drag needs.
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 available = ImGui::GetContentRegionAvail();
+    const Vec2 size{std::max(available.x, 1.0f), std::max(available.y, 1.0f)};
+    if (state.center_on_design) {
+        state.camera = camera_centered(doc, size);
+        state.center_on_design = false;
+    }
     const Canvas canvas_before{
         .origin = {origin.x, origin.y},
-        .size = {std::max(available.x, 1.0f), std::max(available.y, 1.0f)},
+        .size = size,
         .camera = state.camera,
     };
     // NOLINTBEGIN(bugprone-signed-bitwise): ImGui's flags are int enums (see above).

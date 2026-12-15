@@ -168,3 +168,22 @@ TEST_CASE("a frame between overlapping hosts stays halfway", "[designer][canvas]
     CHECK(designer::frame_position(from, to, 1.0f) == Vec2{5.0f, 0.0f});
     CHECK(designer::frame_position(from, from, 0.3f) == from);
 }
+
+TEST_CASE("an opened design is centered in the view", "[designer][canvas]") {
+    design::Document doc;
+    static_cast<void>(design::add_host(doc, {0.0f, 0.0f}));
+    static_cast<void>(design::add_host(doc, {240.0f, -40.0f}));
+
+    const Camera2D camera = designer::camera_centered(doc, {800.0f, 400.0f});
+    // The middle of the two hosts, (120, -20), is at the middle of the view.
+    CHECK(camera.zoom == 1.0f);
+    CHECK(camera.position == Vec2{-280.0f, -220.0f});
+    CHECK(engine::render::world_to_screen(camera, {120.0f, -20.0f}) == Vec2{400.0f, 200.0f});
+}
+
+TEST_CASE("an empty design keeps the default camera", "[designer][canvas]") {
+    const design::Document doc;
+    const Camera2D camera = designer::camera_centered(doc, {800.0f, 400.0f});
+    CHECK(camera.position == Vec2{0.0f, 0.0f});
+    CHECK(camera.zoom == 1.0f);
+}

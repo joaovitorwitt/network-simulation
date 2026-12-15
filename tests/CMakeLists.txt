@@ -220,6 +220,7 @@ catch_discover_tests(design_tests)
 if(TARGET designer_logic)
     add_executable(designer_tests
         designer/canvas_view_test.cpp
+        designer/document_file_test.cpp
         designer/frame_inspector_test.cpp
         designer/properties_test.cpp
         designer/run_session_test.cpp
