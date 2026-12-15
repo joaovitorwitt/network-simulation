@@ -206,6 +206,17 @@ including its windows, without turning that protection off.
 In VS Code, use the WSL extension to open the Linux folder, and install clangd and CMake
 Tools on the WSL side.
 
+### File dialogs
+
+The designer's Open, Save As and Export dialogs come from the operating system, through
+SDL. On Linux SDL asks a desktop portal (`xdg-desktop-portal`) first and then the `zenity`
+program. WSL2 has neither, so without one of them the designer shows "could not show the
+file dialog" instead. Install zenity once:
+
+```sh
+sudo apt-get install -y zenity
+```
+
 ### Check
 
 - `df -h /` shows the 40 GB limit.
