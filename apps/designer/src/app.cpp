@@ -15,6 +15,7 @@
 #include <string>
 
 #include "canvas_panel.hpp"
+#include "frames_panel.hpp"
 #include "properties.hpp"
 #include "properties_panel.hpp"
 #include "run_panel.hpp"
@@ -40,19 +41,22 @@ constexpr ImVec4 ErrorTextColor{1.0f, 0.45f, 0.40f, 1.0f};
 
 // Share of the dock space each side panel takes when the layout is built.
 constexpr float PropertiesWidthRatio = 0.28f;
-constexpr float FramesHeightRatio = 0.32f;
-constexpr float PingWidthRatio = 0.45f;      // of the bottom strip
+constexpr float FramesHeightRatio = 0.52f;
+constexpr float PingWidthRatio = 0.30f;      // of the bottom strip
 constexpr float ProblemsHeightRatio = 0.30f; // of the right column
 
 // Splits the dock space into five areas and puts one panel in each:
 //
 //     +-----------------------+------------+
-//     |                       |            |
-//     |        Diagram        | Properties |
-//     |                       |            |
-//     +-----------+-----------+------------+
-//     |  Frames   |   Ping    |  Problems  |
-//     +-----------+-----------+------------+
+//     |                       | Properties |
+//     |        Diagram        +------------+
+//     |                       |  Problems  |
+//     +-----------------------+---+--------+
+//     |  Frames (list, fields, bytes) | Ping |
+//     +-------------------------------+------+
+//
+// The bottom strip spans the whole width: the Frames panel needs it for the
+// field tree and the byte view side by side.
 //
 // It only says where panels go; ImGui places them when they are created later
 // in the same frame.
@@ -65,10 +69,10 @@ void build_default_layout(ImGuiID dockspace_id, const ImGuiViewport& viewport) {
     // Each split cuts a node in two: the returned id is the new part on the
     // given side, and the last argument receives what remains.
     ImGuiID center = dockspace_id;
-    const ImGuiID right =
-        ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, PropertiesWidthRatio, nullptr, &center);
     ImGuiID bottom =
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, FramesHeightRatio, nullptr, &center);
+    const ImGuiID right =
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, PropertiesWidthRatio, nullptr, &center);
     const ImGuiID ping =
         ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, PingWidthRatio, nullptr, &bottom);
     ImGuiID properties = right;
@@ -176,7 +180,8 @@ void draw_interface(App& app) {
     draw_properties_panel(PropertiesPanel, app.document, app.canvas.selection, app.properties,
                           app.problems, run, app.status);
     draw_problems_panel(ProblemsPanel, app.document, app.problems, app.canvas);
-    draw_frames_panel(FramesPanel, app.document, app.run, app.run_panel);
+    draw_frames_panel(FramesPanel, app.document, app.run, app.frames, app.canvas,
+                      engine::debug_ui::monospace_font(*app.ui));
     draw_ping_panel(PingPanel, app.document, app.run, app.run_panel, app.status);
 }
 

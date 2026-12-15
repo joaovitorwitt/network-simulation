@@ -460,7 +460,7 @@ void draw_frames(ImDrawList& draw_list, const Canvas& canvas, const design::Docu
         draw_list.AddRect(top_left, bottom_right, to_u32(FrameBorderColor), FrameRounding * zoom);
 
         const Transmission& transmission = transmissions(run.simulation)[frame.transmission];
-        const std::string label = std::to_string(transmission.number);
+        const std::string label = std::to_string(frame_number(transmission));
         const ImVec2 label_position{bottom_right.x + (2.0f * zoom), top_left.y};
         draw_list.AddText(font, FrameFontSize * zoom, label_position, to_u32(TextColor),
                           label.c_str());

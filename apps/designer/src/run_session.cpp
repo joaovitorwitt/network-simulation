@@ -312,6 +312,10 @@ const char* outcome_text(const Transmission& transmission, SimTime now) {
     return "?";
 }
 
+std::uint64_t frame_number(const Transmission& transmission) {
+    return transmission.number + 1;
+}
+
 std::optional<DeviceId> receiver(const Simulation& simulation, const Transmission& transmission) {
     if (!transmission.link.has_value()) {
         return std::nullopt;

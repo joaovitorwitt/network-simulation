@@ -1,8 +1,8 @@
 #pragma once
 
-// The run controls at the top of the Diagram panel, and the Frames panel
-// (#17), and the Ping panel (#30). The run itself (time, speed, what is in flight) is in
-// run_session.hpp.
+// The run controls at the top of the Diagram panel (#17), and the Ping panel
+// (#30). The Frames panel is in frames_panel.hpp; the run itself (time, speed,
+// what is in flight) is in run_session.hpp.
 //
 //     Edit mode   [Run]
 //     Run mode    [Stop] [Pause] [Step] [Next frame]  Speed [-----o----] 1 us/s   t = 0.000000420 s
@@ -29,8 +29,6 @@ struct RunPanelState {
     // Why the last Run was refused, shown in a window until it is closed.
     std::vector<Problem> problems;
     bool show_problems = false;
-    // How many rows the Frames panel had last frame, to follow new ones.
-    std::size_t frames_seen = 0;
     // The Ping panel: the host that pings, and the address typed.
     DeviceId ping_from{};
     std::string ping_to;
@@ -42,10 +40,6 @@ struct RunPanelState {
 // starts `run` from the document (or shows why it cannot), Stop ends it.
 void draw_run_controls(const design::Document& doc, std::optional<RunSession>& run,
                        RunPanelState& panel, CanvasState& canvas, StatusMessage& status);
-
-// The Frames panel: every frame of the run, one per row.
-void draw_frames_panel(const char* title, const design::Document& doc,
-                       const std::optional<RunSession>& run, RunPanelState& panel);
 
 // The Ping panel: choose a host and an address, ping, and read the replies
 // as a terminal shows them.

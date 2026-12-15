@@ -96,7 +96,6 @@ void start(const design::Document& doc, std::optional<RunSession>& run, RunPanel
     // Whatever editing was half done is dropped: the design is frozen now.
     canvas.drag = Drag::None;
     canvas.cable_start.reset();
-    panel.frames_seen = 0;
     panel.ping_text_seen = 0;
     choose_default_devices(run->simulation.config, panel);
     set_status(status, "Running. Ping from the Ping panel, then press Next frame to follow it.");
@@ -153,7 +152,7 @@ void next_frame(RunSession& run, const design::Document& doc, StatusMessage& sta
         case NextFrameOutcome::Reached: {
             const Transmission& frame = transmissions(run.simulation).back();
             set_status(status, "Paused at " + format_seconds(frame.start_time) + " s: frame " +
-                                   std::to_string(frame.number) + " leaves " +
+                                   std::to_string(frame_number(frame)) + " leaves " +
                                    device_name(doc, frame.sender));
             return;
         }
@@ -268,75 +267,6 @@ void draw_run_controls(const design::Document& doc, std::optional<RunSession>& r
     draw_send_controls(doc, session, panel, status);
 }
 
-void draw_frames_panel(const char* title, const design::Document& doc,
-                       const std::optional<RunSession>& run, RunPanelState& panel) {
-    if (!ImGui::Begin(title)) {
-        ImGui::End();
-        return;
-    }
-    if (!run) {
-        hint_text("Press Run, then send a test frame: every frame sent appears here.");
-        ImGui::End();
-        return;
-    }
-    const std::span<const Transmission> record = transmissions(run->simulation);
-    const SimTime now = current_time(run->simulation);
-
-    // ImGui's flags are plain int enums, combined with |: that is its API.
-    // NOLINTBEGIN(bugprone-signed-bitwise)
-    const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
-                                  ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable |
-                                  ImGuiTableFlags_SizingStretchProp;
-    // NOLINTEND(bugprone-signed-bitwise)
-    if (!ImGui::BeginTable("frames", 6, flags)) {
-        ImGui::End();
-        return;
-    }
-    ImGui::TableSetupScrollFreeze(0, 1); // the header row stays visible
-    ImGui::TableSetupColumn("No.");
-    ImGui::TableSetupColumn("Time (s)");
-    ImGui::TableSetupColumn("From");
-    ImGui::TableSetupColumn("To");
-    ImGui::TableSetupColumn("Length");
-    ImGui::TableSetupColumn("Outcome");
-    ImGui::TableHeadersRow();
-
-    // Follow new frames only if the list was already at its end, so reading
-    // older rows is not interrupted.
-    const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
-
-    // The clipper hands out only the rows that are visible, so a run with a
-    // million frames costs no more to show than one with ten.
-    ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(record.size()));
-    while (clipper.Step()) {
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const Transmission& transmission = record[static_cast<std::size_t>(row)];
-            const std::optional<DeviceId> to = receiver(run->simulation, transmission);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(std::to_string(transmission.number).c_str());
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(format_seconds(transmission.start_time).c_str());
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(device_name(doc, transmission.sender));
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(to.has_value() ? device_name(doc, *to) : "-");
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(std::to_string(transmission.frame.size()).c_str());
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(outcome_text(transmission, now));
-        }
-    }
-    if ((record.size() > panel.frames_seen) && at_end) {
-        ImGui::SetScrollHereY(1.0f);
-    }
-    panel.frames_seen = record.size();
-
-    ImGui::EndTable();
-    ImGui::End();
-}
-
 void draw_ping_panel(const char* title, const design::Document& doc, std::optional<RunSession>& run,
                      RunPanelState& panel, StatusMessage& status) {
     if (!ImGui::Begin(title)) {
@@ -383,7 +313,13 @@ void draw_ping_panel(const char* title, const design::Document& doc, std::option
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Ping a host: fills in its address");
     }
+    // In a narrow panel the button goes to the next line rather than out of sight.
     ImGui::SameLine();
+    const float ping_width =
+        ImGui::CalcTextSize("Ping").x + (2.0f * ImGui::GetStyle().FramePadding.x);
+    if (ImGui::GetContentRegionAvail().x < ping_width) {
+        ImGui::NewLine();
+    }
     if (ImGui::Button("Ping")) {
         if (const Result<void> started = start_ping(session, panel.ping_from, panel.ping_to);
             !started) {

@@ -179,6 +179,10 @@ struct FrameInFlight {
 // "Delivered", "Dropped: queue full", "Dropped: no cable".
 [[nodiscard]] const char* outcome_text(const Transmission& transmission, SimTime now);
 
+// The frame's number as Wireshark and the CLI show it, from 1. The record
+// counts from 0 (Transmission::number is its position there).
+[[nodiscard]] std::uint64_t frame_number(const Transmission& transmission);
+
 // The device at the far end of the transmission's cable, if it had one.
 [[nodiscard]] std::optional<DeviceId> receiver(const Simulation& simulation,
                                                const Transmission& transmission);

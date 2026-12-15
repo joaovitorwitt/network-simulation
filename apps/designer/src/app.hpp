@@ -18,6 +18,7 @@
 #include <optional>
 
 #include "canvas_panel.hpp"
+#include "frames_panel.hpp"
 #include "properties.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
@@ -51,6 +52,8 @@ struct App {
     // The current run, empty in Edit mode (ADR-0009), and its controls.
     std::optional<RunSession> run = std::nullopt;
     RunPanelState run_panel{};
+    // The Frames panel's list and the frame being inspected.
+    FramesPanelState frames{};
     // Measures the real time between drawn frames, which the run turns into
     // simulated time.
     engine::core::Stopwatch frame_clock = engine::core::stopwatch_start();

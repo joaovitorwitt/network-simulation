@@ -24,6 +24,9 @@
 namespace {
 
 constexpr float UiFontSize = 18.0f;
+// The byte view of the Frames panel: 74 characters a line must fit beside the
+// field tree.
+constexpr float MonospaceFontSize = 16.0f;
 
 // Proves that the program links and that SDL starts, on machines without a
 // screen or a GPU (CI). No window and no OpenGL.
@@ -68,6 +71,8 @@ int run_editor() {
         {
             .font_path = engine::platform::asset_path("fonts/AtkinsonHyperlegible-Regular.ttf"),
             .font_size = UiFontSize,
+            .monospace_font_path = engine::platform::asset_path("fonts/JetBrainsMono-Regular.ttf"),
+            .monospace_font_size = MonospaceFontSize,
             .docking = true,
         });
     if (!ui) {
