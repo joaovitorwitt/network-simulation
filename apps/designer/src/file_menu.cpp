@@ -236,7 +236,7 @@ void handle_dialog_result(App& app, const FileDialogResult& result) {
         app.file_menu.pending.reset();
         if (result.outcome == FileDialogOutcome::Failed) {
             std::string message = result.error;
-#if defined(__linux__)
+#ifdef __linux__
             message += ". On Linux, file dialogs need zenity or xdg-desktop-portal.";
 #endif
             show_error(app, message);
