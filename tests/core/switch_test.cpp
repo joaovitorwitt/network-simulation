@@ -128,8 +128,9 @@ DeviceConfig a_switch(std::uint32_t id, std::string name, std::uint32_t ports) {
         netsim::InterfaceConfig port;
         port.name = "port" + std::to_string(i + 1);
         // A locally administered address: 02:00:00:00:<switch>:<port>.
-        port.mac.bytes = {
-            0x02, 0x00, 0x00, 0x00, static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(i)};
+        port.mac.bytes[0] = 0x02;
+        port.mac.bytes[4] = static_cast<std::uint8_t>(id);
+        port.mac.bytes[5] = static_cast<std::uint8_t>(i);
         device.interfaces.push_back(port);
     }
     return device;

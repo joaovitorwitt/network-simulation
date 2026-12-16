@@ -18,7 +18,6 @@
 #include <span>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 using netsim::advance_until;
