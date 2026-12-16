@@ -10,6 +10,7 @@
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
+#include <netsim/switch.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -51,6 +52,16 @@ std::optional<std::size_t> find_device(const NetworkConfig& config, DeviceId id)
         }
     }
     return std::nullopt;
+}
+
+// The state of a host, or nullptr when the device is not one. Commands and
+// host timers are only ever scheduled for hosts (schedule_command).
+detail::HostState* host_state(Simulation& simulation, std::size_t device) {
+    return std::get_if<detail::HostState>(&simulation.devices[device].state);
+}
+
+const detail::HostState* host_state(const Simulation& simulation, std::size_t device) {
+    return std::get_if<detail::HostState>(&simulation.devices[device].state);
 }
 
 Channel& channel_of(Simulation& simulation, std::size_t link, Direction direction) {
@@ -150,30 +161,39 @@ void handle(Simulation& simulation, SendFrameEvent& send) {
 }
 
 void handle(Simulation& simulation, const detail::SendIpv4Event& send) {
+    detail::HostState* host = host_state(simulation, send.device);
+    if (host == nullptr) {
+        return;
+    }
     detail::HostActions actions;
     detail::OutgoingIpv4 packet;
     packet.destination = send.destination;
     packet.protocol = send.protocol;
     packet.payload = send.payload;
-    detail::host_send_ipv4(simulation.devices[send.device].host,
-                           simulation.config.devices[send.device], current_time(simulation.events),
-                           packet, actions);
+    detail::host_send_ipv4(*host, simulation.config.devices[send.device],
+                           current_time(simulation.events), packet, actions);
     carry_out(simulation, send.device, actions);
 }
 
 void handle(Simulation& simulation, const detail::StartPingEvent& start) {
+    detail::HostState* host = host_state(simulation, start.device);
+    if (host == nullptr) {
+        return;
+    }
     detail::HostActions actions;
-    detail::host_start_ping(simulation.devices[start.device].host,
-                            simulation.config.devices[start.device],
+    detail::host_start_ping(*host, simulation.config.devices[start.device],
                             current_time(simulation.events), start.ping, actions);
     carry_out(simulation, start.device, actions);
 }
 
 void handle(Simulation& simulation, const detail::HostTimerEvent& timer) {
+    detail::HostState* host = host_state(simulation, timer.device);
+    if (host == nullptr) {
+        return;
+    }
     detail::HostActions actions;
-    detail::host_timer(simulation.devices[timer.device].host,
-                       simulation.config.devices[timer.device], current_time(simulation.events),
-                       timer.timer, actions);
+    detail::host_timer(*host, simulation.config.devices[timer.device],
+                       current_time(simulation.events), timer.timer, actions);
     carry_out(simulation, timer.device, actions);
 }
 
@@ -188,17 +208,16 @@ void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
     start_transmission(simulation, sender_free.link, sender_free.direction, std::move(next));
 }
 
-// The whole frame has reached the far end of the link. The receiving card
-// reads the destination address and keeps the frame or ignores it, as a real
-// card does in hardware (Kurose and Ross, 8th ed., 6.4.1).
-void handle(Simulation& simulation, const ArrivalEvent& arrival) {
-    const LinkConfig& link = simulation.config.links[arrival.link];
-    const detail::LinkState& state = simulation.links[arrival.link];
-    const bool to_b = arrival.direction == Direction::AToB;
-    const LinkEndpoint& receiver = to_b ? link.b : link.a;
-    const std::size_t device = to_b ? state.device_b : state.device_a;
-    const MacAddress own =
-        simulation.config.devices[device].interfaces[receiver.interface_index].mac;
+// A whole frame has reached a host. Its card reads the destination address
+// and keeps the frame or ignores it, as a real card does in hardware (Kurose
+// and Ross, 8th ed., 6.4.1).
+void host_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size_t device,
+                  std::uint32_t interface_index) {
+    detail::HostState* host = host_state(simulation, device);
+    if (host == nullptr) {
+        return;
+    }
+    const MacAddress own = simulation.config.devices[device].interfaces[interface_index].mac;
 
     detail::HostActions actions;
     {
@@ -215,11 +234,71 @@ void handle(Simulation& simulation, const ArrivalEvent& arrival) {
             return;
         }
         ++simulation.devices[device].accepted_frames;
-        detail::host_receive_frame(
-            simulation.devices[device].host, simulation.config.devices[device],
-            current_time(simulation.events), receiver.interface_index, t.frame, actions);
+        detail::host_receive_frame(*host, simulation.config.devices[device],
+                                   current_time(simulation.events), interface_index, t.frame,
+                                   actions);
     }
     carry_out(simulation, device, actions);
+}
+
+// A whole frame has reached a switch, which takes every frame (switch.hpp).
+// The decision is recorded, then a copy goes to each chosen port, in order.
+void switch_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size_t device,
+                    std::uint32_t in_port) {
+    detail::DeviceState& state = simulation.devices[device];
+    auto* switch_state = std::get_if<detail::SwitchState>(&state.state);
+    if (switch_state == nullptr) {
+        return;
+    }
+    std::vector<std::uint32_t> connected_ports;
+    for (std::size_t port = 0; port < state.attachments.size(); ++port) {
+        if (state.attachments[port].has_value()) {
+            connected_ports.push_back(static_cast<std::uint32_t>(port));
+        }
+    }
+
+    ++state.accepted_frames;
+    const SimTime now = current_time(simulation.events);
+    const detail::SwitchVerdict verdict =
+        detail::switch_receive_frame(*switch_state, now, in_port, connected_ports,
+                                     simulation.record[arrival.transmission].frame);
+
+    SwitchDecision decision;
+    decision.time = now;
+    decision.device = simulation.config.devices[device].id;
+    decision.in_port = in_port;
+    decision.transmission = arrival.transmission;
+    decision.source = verdict.source;
+    decision.destination = verdict.destination;
+    decision.action = verdict.action;
+    decision.learning = verdict.learning;
+    decision.out_ports = verdict.out_ports;
+    simulation.decisions.push_back(std::move(decision));
+
+    for (const std::uint32_t port : verdict.out_ports) {
+        // A copy, made before send_frame adds to the record (which can move
+        // the frame being copied).
+        SendFrameEvent send{device, port, simulation.record[arrival.transmission].frame};
+        send_frame(simulation, send);
+    }
+}
+
+// The last bit of a frame has reached the far end of the link.
+void handle(Simulation& simulation, const ArrivalEvent& arrival) {
+    const LinkConfig& link = simulation.config.links[arrival.link];
+    const detail::LinkState& state = simulation.links[arrival.link];
+    const bool to_b = arrival.direction == Direction::AToB;
+    const LinkEndpoint& receiver = to_b ? link.b : link.a;
+    const std::size_t device = to_b ? state.device_b : state.device_a;
+
+    switch (simulation.config.devices[device].kind) {
+        case DeviceKind::Host:
+            host_arrival(simulation, arrival, device, receiver.interface_index);
+            return;
+        case DeviceKind::Switch:
+            switch_arrival(simulation, arrival, device, receiver.interface_index);
+            return;
+    }
 }
 
 // Runs the next event. There must be one.
@@ -240,16 +319,23 @@ void process_next(Simulation& simulation) {
     }
 }
 
-Result<std::size_t> device_index(const Simulation& simulation, DeviceId id) {
+// The index of the device that is to carry out a command: it must exist and
+// be a host, since switches send nothing of their own.
+Result<std::size_t> host_index(const Simulation& simulation, DeviceId id) {
     const std::optional<std::size_t> device = find_device(simulation.config, id);
     if (!device) {
         return Error{"device " + std::to_string(id.value) + " does not exist"};
+    }
+    if (simulation.config.devices[*device].kind != DeviceKind::Host) {
+        const std::string message = "device " + std::to_string(id.value) +
+                                    " is a switch: switches send no frames of their own";
+        return Error{message};
     }
     return *device;
 }
 
 Result<void> schedule_test_frame(Simulation& simulation, SimTime time, const SendTestFrame& send) {
-    const Result<std::size_t> device = device_index(simulation, send.device);
+    const Result<std::size_t> device = host_index(simulation, send.device);
     if (!device) {
         return device.error();
     }
@@ -275,7 +361,7 @@ Result<void> schedule_test_frame(Simulation& simulation, SimTime time, const Sen
 
 Result<void> schedule_ipv4_packet(Simulation& simulation, SimTime time,
                                   const SendIpv4Packet& send) {
-    const Result<std::size_t> device = device_index(simulation, send.device);
+    const Result<std::size_t> device = host_index(simulation, send.device);
     if (!device) {
         return device.error();
     }
@@ -303,7 +389,7 @@ bool is_broadcast_for(const DeviceConfig& config, Ipv4Address address) {
 }
 
 Result<void> schedule_ping(Simulation& simulation, SimTime time, const StartPing& ping) {
-    const Result<std::size_t> device = device_index(simulation, ping.device);
+    const Result<std::size_t> device = host_index(simulation, ping.device);
     if (!device) {
         return device.error();
     }
@@ -352,6 +438,9 @@ Result<Simulation> create_simulation(const NetworkConfig& config) {
     simulation.devices.resize(config.devices.size());
     for (std::size_t i = 0; i < config.devices.size(); ++i) {
         simulation.devices[i].attachments.resize(config.devices[i].interfaces.size());
+        if (config.devices[i].kind == DeviceKind::Switch) {
+            simulation.devices[i].state = detail::SwitchState{};
+        }
     }
     simulation.links.resize(config.links.size());
     for (std::size_t i = 0; i < config.links.size(); ++i) {
@@ -447,7 +536,11 @@ std::optional<std::span<const ArpEntry>> arp_cache(const Simulation& simulation,
     if (!index.has_value()) {
         return std::nullopt;
     }
-    return std::span<const ArpEntry>{simulation.devices[*index].host.arp_cache};
+    const detail::HostState* host = host_state(simulation, *index);
+    if (host == nullptr) {
+        return std::nullopt;
+    }
+    return std::span<const ArpEntry>{host->arp_cache};
 }
 
 std::optional<HostCounters> host_counters(const Simulation& simulation, DeviceId device) {
@@ -455,7 +548,11 @@ std::optional<HostCounters> host_counters(const Simulation& simulation, DeviceId
     if (!index.has_value()) {
         return std::nullopt;
     }
-    return simulation.devices[*index].host.counters;
+    const detail::HostState* host = host_state(simulation, *index);
+    if (host == nullptr) {
+        return std::nullopt;
+    }
+    return host->counters;
 }
 
 std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation, DeviceId device) {
@@ -463,7 +560,28 @@ std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation, 
     if (!index.has_value()) {
         return std::nullopt;
     }
-    return std::span<const PingRun>{simulation.devices[*index].host.pings};
+    const detail::HostState* host = host_state(simulation, *index);
+    if (host == nullptr) {
+        return std::nullopt;
+    }
+    return std::span<const PingRun>{host->pings};
+}
+
+std::optional<std::vector<SwitchEntry>> switch_table(const Simulation& simulation,
+                                                     DeviceId device) {
+    const std::optional<std::size_t> index = find_device(simulation.config, device);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    const auto* state = std::get_if<detail::SwitchState>(&simulation.devices[*index].state);
+    if (state == nullptr) {
+        return std::nullopt;
+    }
+    return detail::live_entries(*state, current_time(simulation.events));
+}
+
+std::span<const SwitchDecision> switch_decisions(const Simulation& simulation) {
+    return simulation.decisions;
 }
 
 } // namespace netsim

@@ -128,8 +128,8 @@ DeviceConfig a_switch(std::uint32_t id, std::string name, std::uint32_t ports) {
         netsim::InterfaceConfig port;
         port.name = "port" + std::to_string(i + 1);
         // A locally administered address: 02:00:00:00:<switch>:<port>.
-        port.mac.bytes = {0x02, 0x00, 0x00, 0x00, static_cast<std::uint8_t>(id),
-                          static_cast<std::uint8_t>(i)};
+        port.mac.bytes = {
+            0x02, 0x00, 0x00, 0x00, static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(i)};
         device.interfaces.push_back(port);
     }
     return device;
@@ -206,7 +206,7 @@ SwitchDecision decision(const Simulation& sim, std::uint64_t transmission, std::
                         SwitchAction action, SwitchLearning learning,
                         std::vector<std::uint32_t> out_ports) {
     SwitchDecision d;
-    d.time = transmissions(sim)[transmission].arrival_time.value_or(0);
+    d.time = transmissions(sim)[static_cast<std::size_t>(transmission)].arrival_time.value_or(0);
     d.device = SwitchId;
     d.in_port = in_port;
     d.transmission = transmission;
@@ -389,7 +389,7 @@ TEST_CASE("three hosts on a switch: the frames leave the switch unchanged", "[sw
     for (const SwitchDecision& d : decisions_of(sim)) {
         for (const Transmission& t : record) {
             if (t.sender == SwitchId && t.start_time == d.time) {
-                CHECK(t.frame == record[d.transmission].frame);
+                CHECK(t.frame == record[static_cast<std::size_t>(d.transmission)].frame);
             }
         }
     }
@@ -433,7 +433,7 @@ TEST_CASE("a frame to its own sender's address is filtered", "[switch]") {
 }
 
 TEST_CASE("a switch forgets an address after the ageing time", "[switch]") {
-    Simulation sim = ping_a_to_b();
+    const Simulation sim = ping_a_to_b();
     const std::vector<SwitchEntry> table = table_of(sim, SwitchId);
     REQUIRE(table.size() == 2);
     const SimTime b_expires = expiry_time(table[1]);

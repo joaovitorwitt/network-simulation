@@ -68,8 +68,7 @@ SwitchVerdict switch_receive_frame(SwitchState& state, SimTime now, std::uint32_
     }
 
     // Forget what has aged out first, so that every entry left counts.
-    std::erase_if(state.table,
-                  [now](const SwitchEntry& entry) { return has_expired(entry, now); });
+    std::erase_if(state.table, [now](const SwitchEntry& entry) { return has_expired(entry, now); });
 
     // 2. Learn from the source.
     verdict.learning = learn(state, now, in_port, verdict.source);

@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using netsim::advance_until;
@@ -404,7 +405,7 @@ TEST_CASE("An ARP request for a third address gets no answer", "[host]") {
 TEST_CASE("Running out of the IP identification wraps around to 0", "[host]") {
     Simulation sim = start(two_hosts());
     // 65537 packets would take long; instead the counter is set close to the end.
-    sim.devices[0].host.next_identification = 0xFFFF;
+    std::get<netsim::detail::HostState>(sim.devices[0].state).next_identification = 0xFFFF;
     REQUIRE(send_from_a(sim, 0, IpB, 1));
     REQUIRE(send_from_a(sim, 0, IpB, 2));
     advance_until(sim, 1 * Second, Unlimited);
@@ -460,7 +461,7 @@ TEST_CASE("Packets that are invalid or for others are dropped and counted", "[ho
     corrupted[8] = 1; // the TTL changes, the checksum does not
 
     netsim::detail::HostActions actions;
-    netsim::detail::HostState& b = sim.devices[1].host;
+    auto& b = std::get<netsim::detail::HostState>(sim.devices[1].state);
     const DeviceConfig& b_config = sim.config.devices[1];
     netsim::EthernetHeader header;
     header.destination = MacB;
