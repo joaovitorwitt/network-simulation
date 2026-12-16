@@ -22,14 +22,18 @@ Hosts and routers follow the RFCs, and follow **Linux** where the RFCs leave a c
 - Echo requests set the don't-fragment flag (ping's socket does path MTU discovery); the
   echo replies the kernel makes do not. Found by comparing captures (#26).
 
-`tests/core/linux_capture_test.cpp` checks these against a real Linux capture
-(`tests/data/captures/`).
+`tests/core/linux_capture_test.cpp` checks these against a real Linux capture, and
+`tests/core/linux_bridge_test.cpp` checks the switch against a Linux bridge, its 300-second
+ageing time included (`tests/data/captures/`).
 
 **Deliberate simplifications** in version 1, to be shown in the user guide:
 
 - ARP entries expire after a fixed 60 seconds. Linux instead tracks whether a neighbor is
   reachable and re-checks it with unicast requests, so a real capture shows ARP requests a few
   seconds after a ping that ours does not.
+- Switches flood multicast frames out of every port, like broadcast. Linux bridges snoop IGMP
+  by default to send multicast only where it is wanted, and send IGMP reports of their own to do
+  it; `tools/capture/bridge.sh` turns snooping off. Found by comparing captures (#68).
 - The IP identification field is a counter per device. Linux chooses it differently.
 
 New differences found by comparing captures are either fixed or added to this list.
