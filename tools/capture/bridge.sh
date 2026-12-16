@@ -65,9 +65,12 @@ disable_ipv6() {
 
 ip netns add "$ns_sw"
 disable_ipv6 "$ns_sw"
-# The bridge. STP is off by default ("stp_state 0"), so a port forwards as soon
-# as its cable has a carrier, and the bridge never sends frames of its own.
-ip -n "$ns_sw" link add br0 address 00:00:5e:00:53:10 type bridge
+# The bridge, as a plain unmanaged switch that never sends frames of its own.
+# STP is off by default ("stp_state 0"), so a port forwards as soon as its
+# cable has a carrier. Multicast snooping is on by default: it makes the bridge
+# send IGMP reports (it joins 224.0.0.106, RFC 4286) and decide where multicast
+# goes, which our switch does not do (it floods multicast), so it is turned off.
+ip -n "$ns_sw" link add br0 address 00:00:5e:00:53:10 type bridge mcast_snooping 0
 ip -n "$ns_sw" link set lo up
 
 # Configures one host and its cable to the bridge, with fixed documentation
