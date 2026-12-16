@@ -137,6 +137,7 @@ std::vector<std::vector<PcapRecord>> bridge_captures() {
     }
     const std::span<const netsim::Transmission> record = netsim::transmissions(*sim);
     std::vector<std::vector<PcapRecord>> captures;
+    captures.reserve(Ports);
     for (std::uint32_t port = 0; port < Ports; ++port) {
         captures.push_back(netsim::capture_link(record, netsim::LinkId{port + 1}));
     }
