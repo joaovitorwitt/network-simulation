@@ -10,7 +10,9 @@ This page describes **format version 1**.
 ## Example
 
 Two hosts on the subnet 192.168.1.0/24, joined by a 100 Mb/s cable; the laptop also knows a
-default gateway. A test loads this exact text, so the example cannot fall out of date.
+default gateway. A test loads every example on this page and checks that the program writes it
+back byte for byte, so the examples cannot fall out of date. A larger design, three hosts on a
+switch, is `examples/three-hosts-switch.json`.
 
 ```json
 {
@@ -94,11 +96,11 @@ next device is still 3, so an old reference to device 2 can never point at a dif
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | id | Unique among the devices. |
-| `kind` | string | `"host"`. Switches (M3) and routers (M4) will add kinds. |
+| `kind` | string | `"host"` or `"switch"`. Routers (M4) will add a kind. |
 | `name` | string | Shown to people. Any UTF-8 text. |
 | `position` | object | `x` and `y`: where the device is drawn, in diagram units, y growing down. |
-| `default_gateway` | string | *Optional.* An IPv4 address, such as `"192.168.1.1"`. |
-| `interfaces` | array | The device's network interfaces, in order (the first is index 0). |
+| `default_gateway` | string | *Optional.* An IPv4 address, such as `"192.168.1.1"`. Never on a switch. |
+| `interfaces` | array | The device's network interfaces, in order (the first is index 0). A switch has from 2 to 48. |
 
 ### An interface
 
@@ -106,7 +108,62 @@ next device is still 3, so an old reference to device 2 can never point at a dif
 |---|---|---|
 | `name` | string | Such as `"eth0"`. Unique within its device, because links name interfaces by name. |
 | `mac` | string | The MAC address: six pairs of hexadecimal digits, such as `"02:00:00:00:01:00"`. |
-| `ipv4` | string | *Optional.* The address and its prefix length, such as `"192.168.1.10/24"`. |
+| `ipv4` | string | *Optional.* The address and its prefix length, such as `"192.168.1.10/24"`. Never on a switch port. |
+
+### A switch
+
+A switch forwards frames between its ports; it has no IPv4 address and no default gateway of
+its own, so a switch entry with `default_gateway` or a port with `ipv4` is refused. The editor
+names a new switch's ports `port1` to `port8` (numbered from 1, as on the front of a real
+switch) and lets the user choose from 2 to 48 ports. A switch with four ports, nothing plugged
+in:
+
+```json
+{
+  "format_version": 1,
+  "next_device_id": 2,
+  "next_link_id": 1,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "switch",
+      "name": "SW-1",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:01:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:01:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:01:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:01:03"
+        }
+      ]
+    }
+  ],
+  "links": []
+}
+```
+
+Each port has a MAC address even though the switch never sends a frame from it in version 1:
+real switches have one per port too, used as the source of their own frames (the Spanning Tree
+Protocol's, for example), and the file keeps the address so that adding such a protocol later
+does not change existing designs.
+
+Switches came after the first files of version 1 were written, and the format did not change
+version for them: a file with only hosts reads and writes exactly as before, and a program that
+knows only hosts refuses a switch with `unknown device kind "switch"` rather than misreading it.
 
 ### A link
 
@@ -133,7 +190,8 @@ lab.json: devices[0].interfaces[0].ipv4: invalid IPv4 prefix "10.0.0.300/24": ..
 
 It refuses what a design cannot hold: text that is not JSON, another version, missing, unknown
 or repeated fields, values of the wrong type or out of range, an id used twice, next ids that
-are not larger than every id, and a link end naming a device or interface that does not exist.
+are not larger than every id, a link end naming a device or interface that does not exist, and
+a switch with an address, a gateway, or fewer than 2 or more than 48 ports.
 
 It **accepts** a network with mistakes in it, such as two interfaces with the same MAC address
 or a link with both ends on one device. Those are problems of the network, not of the file: the
