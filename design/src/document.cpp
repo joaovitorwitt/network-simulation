@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -53,16 +54,56 @@ bool name_taken(const Document& doc, const std::string& name) {
                                [&](const DeviceConfig& device) { return device.name == name; });
 }
 
-// The first of "PC-1", "PC-2", ... that no device has. At most
+// The first of "<prefix>1", "<prefix>2", ... that no device has. At most
 // devices.size() names are taken, so one of the first devices.size() + 1 is
 // free and the loop always ends.
-std::string first_free_host_name(const Document& doc) {
+std::string first_free_name(const Document& doc, std::string_view prefix) {
     for (std::uint32_t n = 1;; ++n) {
-        std::string name = "PC-" + std::to_string(n);
+        std::string name = std::string{prefix} + std::to_string(n);
         if (!name_taken(doc, name)) {
             return name;
         }
     }
+}
+
+// Port index 0 is "port1": ports are numbered from 1, as on a switch's front.
+std::string port_name(std::uint32_t interface_index) {
+    return "port" + std::to_string(interface_index + 1);
+}
+
+// Takes the next device id; asserts that one is left.
+DeviceId take_device_id(Document& doc) {
+    NETSIM_CORE_ASSERT(doc.next_device_id.value != std::numeric_limits<std::uint32_t>::max(),
+                       "no device ids left");
+    const DeviceId id = doc.next_device_id;
+    ++doc.next_device_id.value;
+    return id;
+}
+
+// Adds a link between two interfaces already checked to exist and be free.
+LinkId add_link(Document& doc, LinkEndpoint a, LinkEndpoint b) {
+    NETSIM_CORE_ASSERT(doc.next_link_id.value != std::numeric_limits<std::uint32_t>::max(),
+                       "connect: no link ids left");
+    LinkConfig link;
+    link.id = doc.next_link_id;
+    link.a = a;
+    link.b = b;
+    doc.network.links.push_back(link);
+    ++doc.next_link_id.value;
+    return link.id;
+}
+
+// Why one end of a new link cannot be used, or nothing when it can.
+std::optional<std::string> end_problem(const Document& doc, const DeviceConfig& device,
+                                       std::uint32_t interface_index) {
+    if (interface_index >= device.interfaces.size()) {
+        return "\"" + device.name + "\" has no interface " + std::to_string(interface_index);
+    }
+    if (link_at(doc, device.id, interface_index) != nullptr) {
+        return device.interfaces[interface_index].name + " of \"" + device.name +
+               "\" already has a cable";
+    }
+    return std::nullopt;
 }
 
 // The index of the device's first interface with no link, if any.
@@ -125,20 +166,72 @@ const LinkConfig* link_at(const Document& doc, DeviceId device, std::uint32_t in
 }
 
 DeviceId add_host(Document& doc, Position position) {
-    NETSIM_CORE_ASSERT(doc.next_device_id.value != std::numeric_limits<std::uint32_t>::max(),
-                       "add_host: no device ids left");
-    const DeviceId id = doc.next_device_id;
-
     DeviceConfig device;
-    device.id = id;
     device.kind = DeviceKind::Host;
-    device.name = first_free_host_name(doc);
-    device.interfaces.push_back({"eth0", interface_mac(id, 0), std::nullopt});
+    device.name = first_free_name(doc, "PC-");
+    device.id = take_device_id(doc);
+    device.interfaces.push_back({"eth0", interface_mac(device.id, 0), std::nullopt});
 
+    const DeviceId id = device.id;
     doc.network.devices.push_back(std::move(device));
     doc.positions[id] = position;
-    ++doc.next_device_id.value;
     return id;
+}
+
+DeviceId add_switch(Document& doc, Position position) {
+    DeviceConfig device;
+    device.kind = DeviceKind::Switch;
+    device.name = first_free_name(doc, "SW-");
+    device.id = take_device_id(doc);
+    for (std::uint32_t index = 0; index < SwitchDefaultPortCount; ++index) {
+        device.interfaces.push_back(
+            {port_name(index), interface_mac(device.id, index), std::nullopt});
+    }
+
+    const DeviceId id = device.id;
+    doc.network.devices.push_back(std::move(device));
+    doc.positions[id] = position;
+    return id;
+}
+
+Result<void> set_port_count(Document& doc, DeviceId device, std::uint32_t count) {
+    DeviceConfig* target = find_device_mutable(doc, device);
+    if (target == nullptr) {
+        const std::string message =
+            "cannot change the ports of " + describe_device(device) + ": it does not exist";
+        return Error{message};
+    }
+    if (target->kind != DeviceKind::Switch) {
+        const std::string message =
+            "cannot change the ports of \"" + target->name + "\": only a switch has ports";
+        return Error{message};
+    }
+    const std::string refused =
+        "cannot give \"" + target->name + "\" " + std::to_string(count) + " ports: ";
+    if (count < SwitchMinPortCount || count > SwitchMaxPortCount) {
+        const std::string message = refused + "a switch has from " +
+                                    std::to_string(SwitchMinPortCount) + " to " +
+                                    std::to_string(SwitchMaxPortCount);
+        return Error{message};
+    }
+    const auto current = static_cast<std::uint32_t>(target->interfaces.size());
+    // The ports that would go: the first one with a cable is named, so the
+    // user knows which cable to remove.
+    for (std::uint32_t index = count; index < current; ++index) {
+        if (link_at(doc, device, index) != nullptr) {
+            const std::string message =
+                refused + target->interfaces[index].name + " has a cable: remove it first";
+            return Error{message};
+        }
+    }
+    if (count < current) {
+        target->interfaces.resize(count);
+    }
+    for (std::uint32_t index = current; index < count; ++index) {
+        target->interfaces.push_back(
+            {port_name(index), interface_mac(device, index), std::nullopt});
+    }
+    return ok();
 }
 
 Result<void> move_device(Document& doc, DeviceId device, Position position) {
@@ -200,16 +293,28 @@ Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b) {
     if (!interface_b) {
         return Error{"cannot connect \"" + device_b->name + "\": all its interfaces are in use"};
     }
-    NETSIM_CORE_ASSERT(doc.next_link_id.value != std::numeric_limits<std::uint32_t>::max(),
-                       "connect: no link ids left");
+    return add_link(doc, {a, *interface_a}, {b, *interface_b});
+}
 
-    LinkConfig link;
-    link.id = doc.next_link_id;
-    link.a = {a, *interface_a};
-    link.b = {b, *interface_b};
-    doc.network.links.push_back(link);
-    ++doc.next_link_id.value;
-    return link.id;
+Result<LinkId> connect(Document& doc, LinkEndpoint a, LinkEndpoint b) {
+    const DeviceConfig* device_a = find_device(doc, a.device);
+    if (device_a == nullptr) {
+        return Error{"cannot connect " + describe_device(a.device) + ": it does not exist"};
+    }
+    const DeviceConfig* device_b = find_device(doc, b.device);
+    if (device_b == nullptr) {
+        return Error{"cannot connect " + describe_device(b.device) + ": it does not exist"};
+    }
+    if (a.device == b.device) {
+        return Error{"cannot connect \"" + device_a->name + "\" to itself"};
+    }
+    if (std::optional<std::string> problem = end_problem(doc, *device_a, a.interface_index)) {
+        return Error{"cannot connect: " + *problem};
+    }
+    if (std::optional<std::string> problem = end_problem(doc, *device_b, b.interface_index)) {
+        return Error{"cannot connect: " + *problem};
+    }
+    return add_link(doc, a, b);
 }
 
 Result<void> remove_link(Document& doc, LinkId link) {
@@ -226,6 +331,11 @@ Result<void> set_interface_ipv4(Document& doc, DeviceId device, std::uint32_t in
     if (target == nullptr) {
         const std::string message =
             "cannot set the address of " + describe_device(device) + ": it does not exist";
+        return Error{message};
+    }
+    if (target->kind == DeviceKind::Switch) {
+        const std::string message =
+            "cannot set the address of \"" + target->name + "\": a switch has no IPv4 address";
         return Error{message};
     }
     if (interface_index >= target->interfaces.size()) {
@@ -248,6 +358,11 @@ Result<void> set_default_gateway(Document& doc, DeviceId device,
     if (target == nullptr) {
         const std::string message =
             "cannot set the gateway of " + describe_device(device) + ": it does not exist";
+        return Error{message};
+    }
+    if (target->kind == DeviceKind::Switch) {
+        const std::string message =
+            "cannot set the gateway of \"" + target->name + "\": a switch has no default gateway";
         return Error{message};
     }
     target->default_gateway = gateway;
