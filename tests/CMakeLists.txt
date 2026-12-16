@@ -28,6 +28,8 @@ add_executable(netsim_tests
     core/event_queue_test.cpp
     core/ipv4_address_test.cpp
     core/ipv4_test.cpp
+    core/linux_bridge_test.cpp
+    core/linux_capture.cpp
     core/linux_capture_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
@@ -118,6 +120,23 @@ if(NOT EMSCRIPTEN)
     netsim_add_tshark_test(NAME linux_ping
                            CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/ping-linux.pcap"
                            FRAMES 12)
+    # The same ping across a switch, on each host's cable: A's and B's see the
+    # ARP exchange and the 8 echo messages, C's only the broadcast ARP request.
+    netsim_add_tshark_test(NAME bridge_a CAPTURE "${NETSIM_CAPTURE_DIR}/bridge-a.pcap"
+                           FRAMES 10 FIXTURE test_captures)
+    netsim_add_tshark_test(NAME bridge_b CAPTURE "${NETSIM_CAPTURE_DIR}/bridge-b.pcap"
+                           FRAMES 10 FIXTURE test_captures)
+    netsim_add_tshark_test(NAME bridge_c CAPTURE "${NETSIM_CAPTURE_DIR}/bridge-c.pcap"
+                           FRAMES 1 FIXTURE test_captures)
+    # And across a real Linux bridge, with B's re-check of A (ADR-0012).
+    foreach(host a b)
+        netsim_add_tshark_test(NAME linux_bridge_${host}
+            CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/bridge-linux-${host}.pcap"
+            FRAMES 12)
+    endforeach()
+    netsim_add_tshark_test(NAME linux_bridge_c
+                           CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/bridge-linux-c.pcap"
+                           FRAMES 1)
 endif()
 
 # --- netsim (the CLI) ---------------------------------------------------------

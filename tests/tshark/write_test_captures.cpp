@@ -5,6 +5,8 @@
 //     ping.pcap                  two hosts, one cable, a ping of 4 requests
 //     ping-bad-ip-checksum.pcap   the same, with the first IPv4 header checksum broken
 //     ping-bad-icmp-checksum.pcap the same, with the first ICMP checksum broken
+//     bridge-a.pcap, -b, -c       hosts A, B and C on a switch, A pings B 4 times:
+//                                 what each host's cable carried
 //
 // The broken files prove that the tshark check notices a bad checksum: their
 // tests expect exactly one problem frame.
@@ -27,6 +29,7 @@
 #include <fstream>
 #include <ios>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -45,6 +48,8 @@ constexpr MacAddress MacA{{0x00, 0x00, 0x5E, 0x00, 0x53, 0x01}};
 constexpr MacAddress MacB{{0x00, 0x00, 0x5E, 0x00, 0x53, 0x02}};
 constexpr Ipv4Address IpA = netsim::make_ipv4_address(192, 0, 2, 1);
 constexpr Ipv4Address IpB = netsim::make_ipv4_address(192, 0, 2, 2);
+constexpr MacAddress MacC{{0x00, 0x00, 0x5E, 0x00, 0x53, 0x03}};
+constexpr Ipv4Address IpC = netsim::make_ipv4_address(192, 0, 2, 3);
 
 // Where the checksums sit in a frame: 14 bytes of Ethernet header, then the
 // IPv4 header (checksum at 10), then ICMP (checksum at 2) after 20 bytes.
@@ -60,6 +65,27 @@ DeviceConfig host(std::uint32_t id, std::string name, MacAddress mac, Ipv4Addres
     return device;
 }
 
+// Runs a ping of 4 requests from device 1 to B for 10 seconds. Empty if the
+// simulation refuses the network or the ping.
+std::optional<netsim::Simulation> run_ping(const netsim::NetworkConfig& config) {
+    netsim::Result<netsim::Simulation> created = netsim::create_simulation(config);
+    if (!created) {
+        std::cerr << "network refused: " << created.error().message << "\n";
+        return std::nullopt;
+    }
+    netsim::Simulation& sim = created.value();
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = IpB;
+    const netsim::Result<void> scheduled = netsim::schedule_command(sim, 0, ping);
+    if (!scheduled) {
+        std::cerr << "ping refused: " << scheduled.error().message << "\n";
+        return std::nullopt;
+    }
+    netsim::advance_until(sim, 10 * netsim::Second, 1'000'000);
+    return std::move(sim);
+}
+
 // Every frame of a ping from A to B, captured on the cable.
 std::vector<PcapRecord> ping_capture() {
     netsim::NetworkConfig config;
@@ -71,22 +97,51 @@ std::vector<PcapRecord> ping_capture() {
     link.b = {DeviceId{2}, 0};
     config.links.push_back(link);
 
-    netsim::Result<netsim::Simulation> created = netsim::create_simulation(config);
-    if (!created) {
-        std::cerr << "network refused: " << created.error().message << "\n";
+    const std::optional<netsim::Simulation> sim = run_ping(config);
+    if (!sim) {
         return {};
     }
-    netsim::Simulation& sim = created.value();
-    netsim::StartPing ping;
-    ping.device = DeviceId{1};
-    ping.destination = IpB;
-    const netsim::Result<void> scheduled = netsim::schedule_command(sim, 0, ping);
-    if (!scheduled) {
-        std::cerr << "ping refused: " << scheduled.error().message << "\n";
+    return netsim::capture_all_links(netsim::transmissions(*sim));
+}
+
+// A ping from A to B with A, B and C (ids 1 to 3) on links 1 to 3 to the
+// ports of a switch, as tools/capture/bridge.sh does with a Linux bridge: what
+// each host's cable carried. Empty if the simulation refuses it.
+std::vector<std::vector<PcapRecord>> bridge_captures() {
+    netsim::NetworkConfig config;
+    config.devices.push_back(host(1, "a", MacA, IpA));
+    config.devices.push_back(host(2, "b", MacB, IpB));
+    config.devices.push_back(host(3, "c", MacC, IpC));
+    DeviceConfig bridge;
+    bridge.id = DeviceId{4};
+    bridge.kind = netsim::DeviceKind::Switch;
+    bridge.name = "br0";
+    constexpr std::uint32_t Ports = 3;
+    for (std::uint32_t port = 0; port < Ports; ++port) {
+        MacAddress mac = MacA;
+        mac.bytes[5] = static_cast<std::uint8_t>(0x11 + port);
+        bridge.interfaces.push_back({"port" + std::to_string(port + 1), mac, std::nullopt});
+    }
+    config.devices.push_back(bridge);
+    for (std::uint32_t port = 0; port < Ports; ++port) {
+        netsim::LinkConfig link;
+        link.id = netsim::LinkId{port + 1};
+        link.a = {DeviceId{port + 1}, 0};
+        link.b = {DeviceId{4}, port};
+        config.links.push_back(link);
+    }
+
+    const std::optional<netsim::Simulation> sim = run_ping(config);
+    if (!sim) {
         return {};
     }
-    netsim::advance_until(sim, 10 * netsim::Second, 1'000'000);
-    return netsim::capture_all_links(netsim::transmissions(sim));
+    const std::span<const netsim::Transmission> record = netsim::transmissions(*sim);
+    std::vector<std::vector<PcapRecord>> captures;
+    captures.reserve(Ports);
+    for (std::uint32_t port = 0; port < Ports; ++port) {
+        captures.push_back(netsim::capture_link(record, netsim::LinkId{port + 1}));
+    }
+    return captures;
 }
 
 // Flips every bit of the checksum at `offset` in the first IPv4 frame.
@@ -130,7 +185,8 @@ int main(int argc, char** argv) {
     const std::string folder = args[1];
 
     const std::vector<PcapRecord> ping = ping_capture();
-    if (ping.empty()) {
+    const std::vector<std::vector<PcapRecord>> bridge = bridge_captures();
+    if (ping.empty() || bridge.size() != 3) {
         return 1;
     }
     bool written = write_file(folder + "/ping.pcap", ping);
@@ -140,5 +196,8 @@ int main(int argc, char** argv) {
     written = write_file(folder + "/ping-bad-icmp-checksum.pcap",
                          break_first_ipv4(ping, IcmpChecksumOffset)) &&
               written;
+    written = write_file(folder + "/bridge-a.pcap", bridge[0]) && written;
+    written = write_file(folder + "/bridge-b.pcap", bridge[1]) && written;
+    written = write_file(folder + "/bridge-c.pcap", bridge[2]) && written;
     return written ? 0 : 1;
 }
