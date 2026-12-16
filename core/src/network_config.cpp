@@ -145,6 +145,15 @@ void check_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
                        std::move(message));
 }
 
+// A switch works below IP (Kurose and Ross, 8th ed., 6.4.3): it has no
+// address of its own to send from, so it has no gateway either.
+void check_switch_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
+    if (device.default_gateway.has_value()) {
+        add_device_problem(problems, ProblemKind::SwitchDefaultGateway, Severity::Error, device.id,
+                           describe_device(device) + ": a switch has no default gateway");
+    }
+}
+
 // Everything known after the device pass that the link pass needs. std::map,
 // not std::unordered_map: lookups only, but the rule is simpler to keep when
 // no unordered container exists at all (ADR-0003).
@@ -201,10 +210,19 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
                                    device.id, std::move(message));
             }
             if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces[j].ipv4) {
-                check_ipv4_address(device, *ipv4, where, first_with_ipv4, problems);
+                if (device.kind == DeviceKind::Switch) {
+                    add_device_problem(problems, ProblemKind::SwitchIpv4Address, Severity::Error,
+                                       device.id, where + ": a switch port has no IPv4 address");
+                } else {
+                    check_ipv4_address(device, *ipv4, where, first_with_ipv4, problems);
+                }
             }
         }
-        check_gateway(device, problems);
+        if (device.kind == DeviceKind::Switch) {
+            check_switch_gateway(device, problems);
+        } else {
+            check_gateway(device, problems);
+        }
     }
 }
 

@@ -61,7 +61,7 @@ Each one ends in something to run and see.
 | **M4** | Two subnets | The full scenario above, and a routing loop that ends when the TTL expires |
 | **M5** | Version 1 ready | A Windows zip with example designs, configuration warnings and a short guide |
 
-M1 and M2 have detailed issues. Later milestones have one tracking issue each, split into
+M1, M2 and M3 have detailed issues. Later milestones have one tracking issue each, split into
 issues when the previous milestone ends.
 
 ## Risks

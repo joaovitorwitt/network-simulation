@@ -326,3 +326,59 @@ TEST_CASE("Within a device, addresses come after MAC addresses, then the gateway
     CHECK(problems[1].kind == ProblemKind::Ipv4LoopbackAddress);
     CHECK(problems[2].kind == ProblemKind::GatewayOutsideSubnet);
 }
+
+// --- Switches -------------------------------------------------------------------
+
+namespace {
+
+// A switch (id 3) with two ports, joined to pc1 and pc2.
+NetworkConfig two_hosts_on_a_switch() {
+    NetworkConfig config;
+    config.devices.push_back(host(1, "pc1", 0x01));
+    config.devices.push_back(host(2, "pc2", 0x02));
+    DeviceConfig sw;
+    sw.id = DeviceId{3};
+    sw.kind = DeviceKind::Switch;
+    sw.name = "sw1";
+    sw.interfaces.push_back({"port1", doc_mac(0x11), std::nullopt});
+    sw.interfaces.push_back({"port2", doc_mac(0x12), std::nullopt});
+    config.devices.push_back(sw);
+    const LinkConfig first = cable(1, 1, 3);
+    LinkConfig second = cable(2, 2, 3);
+    second.b.interface_index = 1;
+    config.links.push_back(first);
+    config.links.push_back(second);
+    return config;
+}
+
+} // namespace
+
+TEST_CASE("a switch joined to two hosts is valid", "[network_config]") {
+    CHECK(validate(two_hosts_on_a_switch()).empty());
+}
+
+TEST_CASE("a switch with no cables is valid", "[network_config]") {
+    NetworkConfig config = two_hosts_on_a_switch();
+    config.links.clear();
+    CHECK(validate(config).empty());
+}
+
+TEST_CASE("a switch port with an IPv4 address is an error", "[network_config]") {
+    NetworkConfig config = two_hosts_on_a_switch();
+    // Even a valid address: a switch has no use for one.
+    config.devices[2].interfaces[1].ipv4 = Ipv4Prefix{make_ipv4_address(192, 0, 2, 9), 24};
+    require_one_device_problem(validate(config), ProblemKind::SwitchIpv4Address, 3);
+}
+
+TEST_CASE("a switch port's address is not checked any further", "[network_config]") {
+    NetworkConfig config = two_hosts_on_a_switch();
+    // A loopback address, which on a host would be its own error.
+    config.devices[2].interfaces[0].ipv4 = Ipv4Prefix{make_ipv4_address(127, 0, 0, 1), 8};
+    require_one_device_problem(validate(config), ProblemKind::SwitchIpv4Address, 3);
+}
+
+TEST_CASE("a switch with a default gateway is an error", "[network_config]") {
+    NetworkConfig config = two_hosts_on_a_switch();
+    config.devices[2].default_gateway = make_ipv4_address(192, 0, 2, 254);
+    require_one_device_problem(validate(config), ProblemKind::SwitchDefaultGateway, 3);
+}

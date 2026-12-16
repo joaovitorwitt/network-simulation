@@ -51,9 +51,10 @@ struct LinkId {
     friend constexpr auto operator<=>(const LinkId&, const LinkId&) = default;
 };
 
-// What a device is. Switches come in M3 and routers in M4.
+// What a device is. Routers come in M4.
 enum class DeviceKind : std::uint8_t {
-    Host,
+    Host,   // a computer: it has IPv4 addresses, sends and receives (host.hpp)
+    Switch, // joins cables into one network and passes frames on (switch.hpp)
 };
 
 // One network interface of a device: a port with its own MAC address and, if
@@ -138,6 +139,8 @@ enum class ProblemKind : std::uint8_t {
     Ipv4BroadcastAddress, // the subnet's broadcast address (prefix length 30 or less)
     DuplicateIpv4Address, // an earlier interface has the same address (a warning)
     GatewayOutsideSubnet, // no interface's subnet contains the gateway (a warning)
+    SwitchIpv4Address,    // a switch's port has an IPv4 address
+    SwitchDefaultGateway, // a switch has a default gateway
     // Links
     DuplicateLinkId,        // an earlier link has the same id
     MissingDevice,          // an end names a device that does not exist
@@ -177,6 +180,9 @@ struct Problem {
 // zero, loopback, multicast, reserved, network address, broadcast address,
 // duplicate. A /31 or /32 has no network or broadcast address to avoid
 // (RFC 3021). The gateway is only checked against the subnets.
+//
+// A switch works below IP: an IPv4 address on one of its ports, or a default
+// gateway, is an error (and the address is not checked any further).
 [[nodiscard]] std::vector<Problem> validate(const NetworkConfig& config);
 
 // True when at least one problem is an error, so the network cannot run.

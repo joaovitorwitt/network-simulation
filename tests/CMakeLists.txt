@@ -37,6 +37,7 @@ add_executable(netsim_tests
     core/result_test.cpp
     core/sim_time_test.cpp
     core/simulation_test.cpp
+    core/switch_test.cpp
     exceptions_test.cpp
     version_test.cpp
 )

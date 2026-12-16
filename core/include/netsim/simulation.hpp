@@ -31,6 +31,7 @@
 //
 // Everything the run does is recorded in an append-only list of transmissions,
 // which the editor animates, the inspector shows and the pcap export writes.
+// Each frame a switch handles also adds a SwitchDecision to a second list.
 
 #include <netsim/event_queue.hpp>
 #include <netsim/host.hpp>
@@ -40,6 +41,7 @@
 #include <netsim/ping.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
+#include <netsim/switch.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -74,7 +76,8 @@ struct SendIpv4Packet {
     std::vector<std::uint8_t> payload; // at most 1480 bytes: 1500 with the header
 };
 
-// Something a user does during a run. StartPing is in ping.hpp.
+// Something a user does during a run. StartPing is in ping.hpp. Every command
+// is done by a host: switches send no frames of their own (switch.hpp).
 using Command = std::variant<SendTestFrame, SendIpv4Packet, StartPing>;
 
 // --- The record ---------------------------------------------------------------
@@ -185,7 +188,10 @@ struct DeviceState {
     // One entry per interface, empty when no cable is attached.
     std::vector<std::optional<Attachment>> attachments;
     std::uint64_t accepted_frames = 0;
-    HostState host; // every device is a host for now
+    // What the device remembers, by its kind. A variant holds exactly one of
+    // them, so a switch cannot have an ARP cache by mistake, and
+    // std::get_if says which one it is.
+    std::variant<HostState, SwitchState> state;
 };
 
 } // namespace detail
@@ -196,7 +202,8 @@ struct Simulation {
     std::vector<detail::LinkState> links;     // parallel to config.links
     EventQueue<detail::SimEvent> events;
     std::vector<Transmission> record;
-    std::vector<SendFailure> failures; // in the order they happened
+    std::vector<SendFailure> failures;     // in the order they happened
+    std::vector<SwitchDecision> decisions; // every frame switches handled, in order
 };
 
 // --- Running ------------------------------------------------------------------
@@ -206,7 +213,8 @@ struct Simulation {
 [[nodiscard]] Result<Simulation> create_simulation(const NetworkConfig& config);
 
 // Schedules a command to run at `time`. Fails when `time` is before the current
-// time, when the device or the interface does not exist, or when the payload
+// time, when the device or the interface does not exist, when the device is
+// not a host (switches send nothing of their own), or when the payload
 // is too long: 1500 bytes for a test frame, 1480 for an IPv4 packet. A ping is
 // also refused for the reasons in ping.hpp. Whether a packet can reach its
 // destination is only known when it runs.
@@ -238,7 +246,8 @@ bool step(Simulation& simulation);
 
 // How many frames a device's network cards accepted. A card accepts frames
 // addressed to its own MAC address, to broadcast or to a multicast group, and
-// ignores the others. Empty when the device is not in the network.
+// ignores the others. A switch's ports accept every frame (they listen in
+// promiscuous mode). Empty when the device is not in the network.
 [[nodiscard]] std::optional<std::uint64_t> accepted_frame_count(const Simulation& simulation,
                                                                 DeviceId device);
 
@@ -247,19 +256,30 @@ bool step(Simulation& simulation);
 [[nodiscard]] std::span<const SendFailure> send_failures(const Simulation& simulation);
 
 // A host's ARP cache, sorted by interface and then by address, for the editor
-// to show. Empty when the device is not in the network. The span is valid
-// until the simulation changes.
+// to show. Empty when the device is not in the network or is not a host. The
+// span is valid until the simulation changes.
 [[nodiscard]] std::optional<std::span<const ArpEntry>> arp_cache(const Simulation& simulation,
                                                                  DeviceId device);
 
-// What a host counted. Empty when the device is not in the network.
+// What a host counted. Empty when the device is not in the network or is not
+// a host.
 [[nodiscard]] std::optional<HostCounters> host_counters(const Simulation& simulation,
                                                         DeviceId device);
 
 // A host's pings, in the order they started, with every request sent so far.
-// Empty when the device is not in the network. The span is valid until the
-// simulation changes.
+// Empty when the device is not in the network or is not a host. The span is
+// valid until the simulation changes.
 [[nodiscard]] std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation,
                                                                 DeviceId device);
+
+// A switch's table as it stands at the current time, sorted by MAC address,
+// without expired entries. Empty when the device is not in the network or is
+// not a switch.
+[[nodiscard]] std::optional<std::vector<SwitchEntry>> switch_table(const Simulation& simulation,
+                                                                   DeviceId device);
+
+// Every frame that switches handled, in the order they handled them. The span
+// is valid until the simulation changes.
+[[nodiscard]] std::span<const SwitchDecision> switch_decisions(const Simulation& simulation);
 
 } // namespace netsim
