@@ -14,8 +14,6 @@
 // keep on purpose are listed by name there and in ADR-0012; any other one
 // fails the test.
 
-#include "linux_capture.hpp"
-
 #include <netsim/ethernet.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
@@ -38,6 +36,8 @@
 #include <string>
 #include <vector>
 
+#include "linux_capture.hpp"
+
 using netsim::DeviceId;
 using netsim::LinkId;
 using netsim::PcapCapture;
@@ -59,7 +59,7 @@ const char* const BridgeSettings = "bridge-linux.txt";
 constexpr DeviceId SwitchId{4};
 
 // The bridge's own MAC addresses, which bridge.sh fixes: one per port.
-netsim::MacAddress port_mac(std::uint8_t port) {
+netsim::MacAddress port_mac(std::uint32_t port) {
     netsim::MacAddress mac = linux_capture::MacA;
     mac.bytes[5] = static_cast<std::uint8_t>(0x11 + port);
     return mac;
@@ -77,7 +77,7 @@ Result<netsim::Simulation> simulated_bridge() {
     bridge.id = SwitchId;
     bridge.kind = netsim::DeviceKind::Switch;
     bridge.name = "br0";
-    for (std::uint8_t port = 0; port < PortNames.size(); ++port) {
+    for (std::uint32_t port = 0; port < PortNames.size(); ++port) {
         bridge.interfaces.push_back({PortNames[port], port_mac(port), std::nullopt});
     }
     config.devices.push_back(bridge);
@@ -144,7 +144,9 @@ std::vector<std::string> learned_entries(const std::string& settings) {
                              line.find("master br0") != std::string::npos &&
                              line.find("permanent") == std::string::npos;
         if (learned) {
-            entries.push_back(mac + ' ' + port);
+            mac += ' ';
+            mac += port;
+            entries.push_back(mac);
         }
     }
     return entries;
@@ -268,8 +270,12 @@ TEST_CASE("Linux bridge: it learned what our switch learned", "[linux]") {
     const std::vector<netsim::SwitchEntry> table =
         netsim::switch_table(sim.value(), SwitchId).value_or(std::vector<netsim::SwitchEntry>{});
     std::vector<std::string> ours;
+    ours.reserve(table.size());
     for (const netsim::SwitchEntry& entry : table) {
-        ours.push_back(netsim::to_string(entry.mac) + ' ' + PortNames.at(entry.port));
+        std::string line = netsim::to_string(entry.mac);
+        line += ' ';
+        line += PortNames.at(entry.port);
+        ours.push_back(line);
     }
 
     // Both lists are sorted here: Linux lists its table in its own order.
