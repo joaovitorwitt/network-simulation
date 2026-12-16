@@ -1,6 +1,5 @@
 #include <engine/core/result.hpp>
 #include <engine/data/json.hpp>
-#include <netsim/assert.hpp>
 #include <netsim/design/document.hpp>
 #include <netsim/design/document_json.hpp>
 #include <netsim/ipv4_address.hpp>
@@ -55,6 +54,7 @@ constexpr std::string_view DelayKey = "propagation_delay_ns";
 constexpr std::string_view QueueKey = "queue_capacity";
 
 constexpr std::string_view HostKindName = "host";
+constexpr std::string_view SwitchKindName = "switch";
 
 constexpr std::int64_t MaxId = std::numeric_limits<std::uint32_t>::max();
 
@@ -83,10 +83,15 @@ Error error_at(const JsonValue& value, std::string_view message) {
 
 // --- Writing ------------------------------------------------------------------------
 
-// Only hosts exist so far; switches (M3) and routers (M4) will turn this into a
-// switch over DeviceKind.
 std::string_view kind_name(DeviceKind kind) {
-    NETSIM_CORE_ASSERT(kind == DeviceKind::Host, "a device kind with no name in the file format");
+    switch (kind) {
+        case DeviceKind::Host:
+            return HostKindName;
+        case DeviceKind::Switch:
+            return SwitchKindName;
+    }
+    // Not a DeviceKind value (a bug elsewhere). The file then reads back as a
+    // host, which is not the same document, so document_to_json refuses it.
     return HostKindName;
 }
 
@@ -315,7 +320,7 @@ Result<InterfaceConfig> read_interface(const JsonValue& object) {
     return interface;
 }
 
-Result<std::vector<InterfaceConfig>> read_interfaces(const JsonValue& device) {
+Result<std::vector<InterfaceConfig>> read_interfaces(const JsonValue& device, DeviceKind kind) {
     Result<JsonValue> list = field(device, InterfacesKey);
     if (!list) {
         return list.error();
@@ -324,11 +329,26 @@ Result<std::vector<InterfaceConfig>> read_interfaces(const JsonValue& device) {
     if (!count) {
         return count.error();
     }
+    // The same limits as set_port_count, so every switch a file holds is one
+    // the editor could have made.
+    if (kind == DeviceKind::Switch &&
+        (count.value() < SwitchMinPortCount || count.value() > SwitchMaxPortCount)) {
+        const std::string message = "a switch has from " + std::to_string(SwitchMinPortCount) +
+                                    " to " + std::to_string(SwitchMaxPortCount) + " ports, not " +
+                                    std::to_string(count.value());
+        return error_at(list.value(), message);
+    }
     std::vector<InterfaceConfig> interfaces;
     for (std::size_t i = 0; i < count.value(); ++i) {
         Result<JsonValue> element = convert(engine::data::json_element(list.value(), i));
         if (!element) {
             return element.error();
+        }
+        // A switch forwards frames without an address of its own.
+        if (kind == DeviceKind::Switch && engine::data::json_has_field(element.value(), Ipv4Key)) {
+            Result<JsonValue> ipv4 = field(element.value(), Ipv4Key);
+            const std::string_view message = "a switch port has no IPv4 address";
+            return ipv4 ? error_at(ipv4.value(), message) : ipv4.error();
         }
         Result<InterfaceConfig> interface = read_interface(element.value());
         if (!interface) {
@@ -366,13 +386,17 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
     if (!kind) {
         return kind.error();
     }
-    if (kind.value() != HostKindName) {
+    if (kind.value() == HostKindName) {
+        device.config.kind = DeviceKind::Host;
+    } else if (kind.value() == SwitchKindName) {
+        device.config.kind = DeviceKind::Switch;
+    } else {
         Result<JsonValue> kind_value = field(object, KindKey);
-        const std::string message =
-            R"(unknown device kind ")" + kind.value() + R"(" (this version knows only "host"))";
+        const std::string message = R"(unknown device kind ")" + kind.value() +
+                                    R"(" (this version knows "host" and "switch"))";
         return kind_value ? error_at(kind_value.value(), message) : kind_value.error();
     }
-    device.config.kind = DeviceKind::Host;
+    const bool is_switch = device.config.kind == DeviceKind::Switch;
 
     Result<std::string> name = string_field(object, NameKey);
     if (!name) {
@@ -387,6 +411,11 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
     device.position = position.value();
 
     if (engine::data::json_has_field(object, GatewayKey)) {
+        if (is_switch) {
+            Result<JsonValue> gateway_value = field(object, GatewayKey);
+            const std::string_view message = "a switch has no default gateway";
+            return gateway_value ? error_at(gateway_value.value(), message) : gateway_value.error();
+        }
         Result<Ipv4Address> gateway =
             text_field<Ipv4Address>(object, GatewayKey, parse_ipv4_address);
         if (!gateway) {
@@ -395,7 +424,7 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
         device.config.default_gateway = gateway.value();
     }
 
-    Result<std::vector<InterfaceConfig>> interfaces = read_interfaces(object);
+    Result<std::vector<InterfaceConfig>> interfaces = read_interfaces(object, device.config.kind);
     if (!interfaces) {
         return interfaces.error();
     }

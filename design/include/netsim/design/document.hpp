@@ -11,6 +11,9 @@
 //     if (!cable) { show(cable.error().message); }
 //     validate(doc.network);                                 // no problem
 //
+//     const DeviceId sw = add_switch(doc, {100.0f, 100.0f}); // "SW-1", port1..port8
+//     connect(doc, LinkEndpoint{pc3, 0}, LinkEndpoint{sw, 2}); // into port3
+//
 // Every change goes through the operations below, never through the fields
 // directly, so that undo (M3) has a single place to record changes. Each
 // operation that can fail returns a Result, and a failed operation changes
@@ -93,6 +96,27 @@ struct Document {
 // first free name among "PC-1", "PC-2", ..., and has one interface, "eth0".
 DeviceId add_host(Document& doc, Position position);
 
+// How many ports a new switch has, and how many set_port_count allows. Eight
+// is a common size for a small unmanaged switch and fits on a diagram; 48 is
+// the largest common size of a single rack switch.
+inline constexpr std::uint32_t SwitchDefaultPortCount = 8;
+inline constexpr std::uint32_t SwitchMinPortCount = 2;
+inline constexpr std::uint32_t SwitchMaxPortCount = 48;
+
+// Adds a switch at position and returns its id. The switch is named after the
+// first free name among "SW-1", "SW-2", ..., and has SwitchDefaultPortCount
+// ports named "port1", "port2", ... (numbered from 1, as printed on the front
+// of real switches; port1 is interface index 0). A switch has no IPv4 address
+// and no default gateway: it forwards frames, it does not send packets.
+DeviceId add_switch(Document& doc, Position position);
+
+// Gives a switch count ports, adding or removing them at the end: the ports
+// that stay keep their names, addresses and cables. Fails when the device does
+// not exist or is not a switch (a host keeps its one interface), when count
+// is outside SwitchMinPortCount..SwitchMaxPortCount, or when a port that
+// would go has a cable ("port7 has a cable: remove it first").
+Result<void> set_port_count(Document& doc, DeviceId device, std::uint32_t count);
+
 // Moves a device. Fails when it does not exist.
 Result<void> move_device(Document& doc, DeviceId device, Position position);
 
@@ -111,6 +135,12 @@ Result<void> remove_device(Document& doc, DeviceId device);
 // device, or when either has no free interface.
 Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b);
 
+// Joins two chosen interfaces with a new link, with the default settings:
+// "this cable goes into port 3". Fails when a device does not exist, when both
+// ends are on the same device, when an interface does not exist, or when one
+// already has a cable.
+Result<LinkId> connect(Document& doc, LinkEndpoint a, LinkEndpoint b);
+
 // Removes a link; the two interfaces become free. Fails when it does not exist.
 Result<void> remove_link(Document& doc, LinkId link);
 
@@ -123,13 +153,13 @@ Result<void> remove_link(Document& doc, LinkId link);
 // the editor can show what is wrong next to the design that has it.
 
 // Sets the IPv4 address and prefix of one interface; empty removes it. Fails
-// when the device or the interface does not exist, or when the prefix length
-// is above 32.
+// when the device or the interface does not exist, when the device is a
+// switch, or when the prefix length is above 32.
 Result<void> set_interface_ipv4(Document& doc, DeviceId device, std::uint32_t interface_index,
                                 std::optional<Ipv4Prefix> ipv4);
 
 // Sets a device's default gateway; empty removes it. Fails when the device
-// does not exist.
+// does not exist or is a switch.
 Result<void> set_default_gateway(Document& doc, DeviceId device,
                                  std::optional<Ipv4Address> gateway);
 

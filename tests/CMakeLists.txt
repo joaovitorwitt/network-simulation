@@ -172,6 +172,21 @@ if(TARGET netsim_cli)
                                FRAMES 10 FIXTURE cli_capture)
     endif()
 
+    # Three hosts on a switch. Every frame is captured on each cable it crosses
+    # (capture_all_links), so it appears twice, and the ARP request three
+    # times: the switch floods it to PC-B and PC-C.
+    netsim_add_cli_test(NAME golden_switch_ping
+        ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--ping|PC-A|192.0.2.2|--pcap|${NETSIM_CLI_DIR}/switch-ping.pcap"
+        EXIT 0
+        STDOUT "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-ping.txt"
+        PCAP "${NETSIM_CLI_DIR}/switch-ping.pcap"
+        PCAP_EXPECTED "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-ping.pcap")
+    set_tests_properties(cli_golden_switch_ping PROPERTIES FIXTURES_SETUP cli_switch_capture)
+    if(COMMAND netsim_add_tshark_test)
+        netsim_add_tshark_test(NAME cli_switch_ping CAPTURE "${NETSIM_CLI_DIR}/switch-ping.pcap"
+                               FRAMES 21 FIXTURE cli_switch_capture)
+    endif()
+
     # The three exit codes. 1: nobody has 192.168.1.30, so ARP gets no answer.
     netsim_add_cli_test(NAME exit_no_reply
         ARGS "run|${NETSIM_EXAMPLE}|--ping|PC-1|192.168.1.30|--count|2"
@@ -204,10 +219,12 @@ target_link_libraries(design_tests PRIVATE netsim::design Catch2::Catch2WithMain
 if(TARGET netsim_design_json)
     target_sources(design_tests PRIVATE design/document_json_test.cpp)
     target_link_libraries(design_tests PRIVATE netsim::design_json)
-    # The stored designs in tests/data/designs/ and the example in docs/.
+    # The stored designs in tests/data/designs/, the examples in docs/ and the
+    # designs in examples/.
     target_compile_definitions(design_tests PRIVATE
         NETSIM_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
-        NETSIM_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
+        NETSIM_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
+        NETSIM_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 endif()
 netsim_set_test_options(design_tests)
 if(EMSCRIPTEN)

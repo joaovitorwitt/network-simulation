@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <set>
 
@@ -17,11 +18,13 @@ using netsim::DeviceConfig;
 using netsim::DeviceId;
 using netsim::DeviceKind;
 using netsim::LinkConfig;
+using netsim::LinkEndpoint;
 using netsim::LinkId;
 using netsim::MacAddress;
 using netsim::Result;
 using netsim::validate;
 using netsim::design::add_host;
+using netsim::design::add_switch;
 using netsim::design::connect;
 using netsim::design::Document;
 using netsim::design::find_device;
@@ -33,6 +36,10 @@ using netsim::design::Position;
 using netsim::design::remove_device;
 using netsim::design::remove_link;
 using netsim::design::rename_device;
+using netsim::design::set_port_count;
+using netsim::design::SwitchDefaultPortCount;
+using netsim::design::SwitchMaxPortCount;
+using netsim::design::SwitchMinPortCount;
 
 namespace {
 
@@ -360,4 +367,167 @@ TEST_CASE("a link's speed, delay and queue can be changed", "[design][settings]"
         CHECK_FALSE(netsim::design::set_queue_capacity(doc, missing, 5));
         CHECK(doc == before);
     }
+}
+
+// --- Switches ------------------------------------------------------------------
+
+TEST_CASE("a new switch has a name, eight ports and a position", "[design][switch]") {
+    Document doc;
+    add_host(doc, {});
+    const DeviceId id = add_switch(doc, {50.0f, 60.0f});
+
+    CHECK(id == DeviceId{2});
+    const DeviceConfig& sw = device(doc, id);
+    CHECK(sw.kind == DeviceKind::Switch);
+    CHECK(sw.name == "SW-1");
+    REQUIRE(sw.interfaces.size() == SwitchDefaultPortCount);
+    CHECK(sw.interfaces[0].name == "port1");
+    CHECK(sw.interfaces[7].name == "port8");
+    for (std::uint32_t i = 0; i < SwitchDefaultPortCount; ++i) {
+        CHECK(sw.interfaces[i].mac == interface_mac(id, i));
+        CHECK_FALSE(sw.interfaces[i].ipv4.has_value());
+    }
+    CHECK(doc.positions.at(id) == Position{50.0f, 60.0f});
+    CHECK(validate(doc.network).empty());
+
+    // The first free name, like hosts.
+    const DeviceId sw2 = add_switch(doc, {});
+    REQUIRE(remove_device(doc, id));
+    CHECK(device(doc, sw2).name == "SW-2");
+    CHECK(device(doc, add_switch(doc, {})).name == "SW-1");
+}
+
+TEST_CASE("hosts connect to a switch, each on the next free port", "[design][switch]") {
+    Document doc;
+    const DeviceId sw = add_switch(doc, {});
+    const DeviceId pc1 = add_host(doc, {});
+    const DeviceId pc2 = add_host(doc, {});
+
+    REQUIRE(connect(doc, pc1, sw));
+    REQUIRE(connect(doc, sw, pc2));
+
+    CHECK(link_at(doc, sw, 0) != nullptr);
+    CHECK(link_at(doc, sw, 1) != nullptr);
+    CHECK(link_at(doc, sw, 2) == nullptr);
+    CHECK(validate(doc.network).empty());
+}
+
+TEST_CASE("set_port_count adds and removes ports at the end", "[design][switch]") {
+    Document doc;
+    const DeviceId sw = add_switch(doc, {});
+    const DeviceId pc = add_host(doc, {});
+    REQUIRE(connect(doc, LinkEndpoint{pc, 0}, LinkEndpoint{sw, 2}));
+
+    SECTION("valid") {
+        REQUIRE(set_port_count(doc, sw, 24));
+        const DeviceConfig& more = device(doc, sw);
+        REQUIRE(more.interfaces.size() == 24);
+        CHECK(more.interfaces[23].name == "port24");
+        CHECK(more.interfaces[23].mac == interface_mac(sw, 23));
+
+        REQUIRE(set_port_count(doc, sw, SwitchMinPortCount + 1)); // port1..port3
+        const DeviceConfig& fewer = device(doc, sw);
+        REQUIRE(fewer.interfaces.size() == 3);
+        CHECK(fewer.interfaces[2].name == "port3");
+        // The cable on port3 is still there.
+        CHECK(link_at(doc, sw, 2) != nullptr);
+
+        REQUIRE(set_port_count(doc, sw, SwitchMaxPortCount));
+        CHECK(validate(doc.network).empty());
+    }
+    SECTION("a port with a cable is not removed; nothing changes") {
+        const Document before = doc;
+        const Result<void> result = set_port_count(doc, sw, 2);
+        REQUIRE_FALSE(result);
+        CHECK(result.error().message ==
+              "cannot give \"SW-1\" 2 ports: port3 has a cable: remove it first");
+        CHECK(doc == before);
+    }
+    SECTION("invalid counts and hosts: nothing changes") {
+        const Document before = doc;
+        const Result<void> few = set_port_count(doc, sw, SwitchMinPortCount - 1);
+        REQUIRE_FALSE(few);
+        CHECK(few.error().message == "cannot give \"SW-1\" 1 ports: a switch has from 2 to 48");
+        CHECK_FALSE(set_port_count(doc, sw, SwitchMaxPortCount + 1));
+        const Result<void> host = set_port_count(doc, pc, 4);
+        REQUIRE_FALSE(host);
+        CHECK(host.error().message ==
+              "cannot change the ports of \"PC-1\": only a switch has ports");
+        CHECK(doc == before);
+    }
+    SECTION("a device that does not exist") {
+        const Document before = doc;
+        const Result<void> missing = set_port_count(doc, DeviceId{9}, 4);
+        REQUIRE_FALSE(missing);
+        CHECK(missing.error().message == "cannot change the ports of device 9: it does not exist");
+        CHECK(doc == before);
+    }
+}
+
+TEST_CASE("connect can name both interfaces", "[design][switch]") {
+    Document doc;
+    const DeviceId sw = add_switch(doc, {});
+    const DeviceId pc1 = add_host(doc, {});
+    const DeviceId pc2 = add_host(doc, {});
+
+    SECTION("valid") {
+        const Result<LinkId> link = connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{sw, 6});
+        REQUIRE(link);
+        const LinkConfig* made = find_link(doc, link.value());
+        REQUIRE(made != nullptr);
+        CHECK(made->a == LinkEndpoint{pc1, 0});
+        CHECK(made->b == LinkEndpoint{sw, 6});
+        CHECK(made->speed == DefaultLinkSpeed);
+        // The automatic form still takes the first free port.
+        REQUIRE(connect(doc, pc2, sw));
+        CHECK(link_at(doc, sw, 0) != nullptr);
+    }
+    SECTION("invalid: nothing changes") {
+        REQUIRE(connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{sw, 2}));
+        const Document before = doc;
+
+        const Result<LinkId> taken = connect(doc, LinkEndpoint{pc2, 0}, LinkEndpoint{sw, 2});
+        REQUIRE_FALSE(taken);
+        CHECK(taken.error().message == "cannot connect: port3 of \"SW-1\" already has a cable");
+
+        const Result<LinkId> no_port = connect(doc, LinkEndpoint{pc2, 0}, LinkEndpoint{sw, 8});
+        REQUIRE_FALSE(no_port);
+        CHECK(no_port.error().message == "cannot connect: \"SW-1\" has no interface 8");
+
+        const Result<LinkId> host_busy = connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{sw, 4});
+        REQUIRE_FALSE(host_busy);
+        CHECK(host_busy.error().message == "cannot connect: eth0 of \"PC-1\" already has a cable");
+
+        const Result<LinkId> itself = connect(doc, LinkEndpoint{sw, 0}, LinkEndpoint{sw, 1});
+        REQUIRE_FALSE(itself);
+        CHECK(itself.error().message == "cannot connect \"SW-1\" to itself");
+        CHECK(doc == before);
+    }
+    SECTION("a device that does not exist") {
+        const Document before = doc;
+        const Result<LinkId> missing =
+            connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{DeviceId{9}, 0});
+        REQUIRE_FALSE(missing);
+        CHECK(missing.error().message == "cannot connect device 9: it does not exist");
+        CHECK(doc == before);
+    }
+}
+
+TEST_CASE("a switch has no address and no gateway", "[design][switch]") {
+    Document doc;
+    const DeviceId sw = add_switch(doc, {});
+    const Document before = doc;
+
+    const netsim::Ipv4Prefix address{netsim::make_ipv4_address(192, 0, 2, 1), 24};
+    const Result<void> ipv4 = netsim::design::set_interface_ipv4(doc, sw, 0, address);
+    REQUIRE_FALSE(ipv4);
+    CHECK(ipv4.error().message ==
+          "cannot set the address of \"SW-1\": a switch has no IPv4 address");
+
+    const Result<void> gateway =
+        netsim::design::set_default_gateway(doc, sw, netsim::make_ipv4_address(192, 0, 2, 254));
+    REQUIRE_FALSE(gateway);
+    CHECK(gateway.error().message ==
+          "cannot set the gateway of \"SW-1\": a switch has no default gateway");
+    CHECK(doc == before);
 }

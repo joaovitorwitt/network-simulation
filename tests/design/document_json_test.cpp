@@ -8,7 +8,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <ios>
 #include <sstream>
@@ -17,12 +19,14 @@
 #include <vector>
 
 using netsim::DeviceId;
+using netsim::LinkEndpoint;
 using netsim::LinkId;
 using netsim::Problem;
 using netsim::ProblemKind;
 using netsim::Result;
 using netsim::validate;
 using netsim::design::add_host;
+using netsim::design::add_switch;
 using netsim::design::connect;
 using netsim::design::Document;
 using netsim::design::document_from_json;
@@ -329,19 +333,131 @@ TEST_CASE("a document that would not read back the same is not written", "[desig
     CHECK(contains(text ? std::string{} : text.error().message, "cannot save"));
 }
 
-TEST_CASE("the example in docs/design-format.md loads", "[design][json]") {
+TEST_CASE("the examples in docs/design-format.md load", "[design][json]") {
     const std::string doc = read_text_file(std::string{NETSIM_DOCS_DIR} + "/design-format.md");
-    // The example is the first ```json block.
+    // Every ```json block is a whole design file.
     const std::string_view open = "```json\n";
-    const std::size_t start = doc.find(open);
-    REQUIRE(start != std::string::npos);
-    const std::size_t end = doc.find("```", start + open.size());
-    REQUIRE(end != std::string::npos);
-    const std::string example = doc.substr(start + open.size(), end - start - open.size());
+    std::size_t examples = 0;
+    for (std::size_t start = doc.find(open); start != std::string::npos;
+         start = doc.find(open, start + open.size())) {
+        const std::size_t end = doc.find("```", start + open.size());
+        REQUIRE(end != std::string::npos);
+        const std::string example = doc.substr(start + open.size(), end - start - open.size());
+        ++examples;
+        INFO("example " << examples);
 
-    const Result<Document> loaded = document_from_json(example, "design-format.md");
-    INFO((loaded ? std::string{} : loaded.error().message));
+        const Result<Document> loaded = document_from_json(example, "design-format.md");
+        INFO((loaded ? std::string{} : loaded.error().message));
+        REQUIRE(loaded);
+        // The example is written exactly as the program writes it.
+        CHECK(to_json(loaded.value()) == example);
+    }
+    CHECK(examples == 2);
+}
+
+// --- Switches ------------------------------------------------------------------
+
+namespace {
+
+// examples/three-hosts-switch.json, built with the operations: PC-A, PC-B and
+// PC-C on 192.0.2.0/24, each on its own port of SW-1.
+Document three_hosts_and_a_switch() {
+    Document doc;
+    constexpr std::array<std::string_view, 3> Names = {"PC-A", "PC-B", "PC-C"};
+    for (std::size_t i = 0; i < Names.size(); ++i) {
+        const DeviceId host = add_host(doc, {240.0f * static_cast<float>(i), 0.0f});
+        REQUIRE(rename_device(doc, host, std::string{Names[i]}));
+        const auto last_byte = static_cast<std::uint8_t>(i + 1);
+        const netsim::Ipv4Prefix address{netsim::make_ipv4_address(192, 0, 2, last_byte), 24};
+        REQUIRE(netsim::design::set_interface_ipv4(doc, host, 0, address));
+    }
+    const DeviceId sw = add_switch(doc, {240.0f, 160.0f});
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        REQUIRE(connect(doc, LinkEndpoint{DeviceId{i + 1}, 0}, LinkEndpoint{sw, i}));
+    }
+    return doc;
+}
+
+} // namespace
+
+TEST_CASE("a design with a switch is saved and opened unchanged", "[design][json][switch]") {
+    Document doc = three_hosts_and_a_switch();
+    REQUIRE(netsim::design::set_port_count(doc, DeviceId{4}, 12));
+    const Result<Document> loaded = document_from_json(to_json(doc), "switch.json");
     REQUIRE(loaded);
-    // The example is written exactly as the program writes it.
-    CHECK(to_json(loaded.value()) == example);
+    CHECK(loaded.value() == doc);
+    CHECK(validate(loaded.value().network).empty());
+}
+
+TEST_CASE("examples/three-hosts-switch.json is what the operations build",
+          "[design][json][switch]") {
+    const std::string expected =
+        read_text_file(std::string{NETSIM_EXAMPLES_DIR} + "/three-hosts-switch.json");
+    CHECK(to_json(three_hosts_and_a_switch()) == expected);
+}
+
+TEST_CASE("switch settings a switch cannot have are refused", "[design][json][switch]") {
+    const std::string text = to_json(three_hosts_and_a_switch());
+    const std::size_t switch_start = text.find(R"("kind": "switch")");
+    REQUIRE(switch_start != std::string::npos);
+    // The text with the first `from` inside the switch's entry replaced by `to`.
+    const auto with = [&text, switch_start](std::string_view from, std::string_view to) {
+        std::string changed = text;
+        const std::size_t at = changed.find(from, switch_start);
+        REQUIRE(at != std::string::npos);
+        changed.replace(at, from.size(), to);
+        return changed;
+    };
+
+    SECTION("an address on a port") {
+        const std::string message =
+            load_error(with(R"("mac": "02:00:00:00:04:01")",
+                            R"("mac": "02:00:00:00:04:01", "ipv4": "192.0.2.9/24")"));
+        INFO(message);
+        CHECK(
+            contains(message, "devices[3].interfaces[1].ipv4: a switch port has no IPv4 address"));
+    }
+    SECTION("a default gateway") {
+        const std::string message = load_error(
+            with(R"("name": "SW-1",)", R"("name": "SW-1", "default_gateway": "192.0.2.254",)"));
+        INFO(message);
+        CHECK(contains(message, "devices[3].default_gateway: a switch has no default gateway"));
+    }
+    SECTION("an unknown kind names the ones this version knows") {
+        const std::string message = load_error(with(R"("kind": "switch")", R"("kind": "hub")"));
+        INFO(message);
+        CHECK(contains(message,
+                       R"(devices[3].kind: unknown device kind "hub" (this version knows "host")"));
+    }
+}
+
+TEST_CASE("a switch with too few or too many ports is refused", "[design][json][switch]") {
+    // Such a switch can only be made through the fields. The writer reads its
+    // own text back, so the reader's message comes out of document_to_json.
+    Document doc = three_hosts_and_a_switch();
+    netsim::DeviceConfig& sw = doc.network.devices[3];
+    doc.network.links.clear();
+
+    SECTION("one port") {
+        sw.interfaces.resize(1);
+        const Result<std::string> text = document_to_json(doc);
+        REQUIRE(!text);
+        const std::string message = text ? std::string{} : text.error().message;
+        INFO(message);
+        CHECK(contains(message, "devices[3].interfaces: a switch has from 2 to 48 ports, not 1"));
+    }
+    SECTION("49 ports") {
+        while (sw.interfaces.size() < 49) {
+            const auto index = static_cast<std::uint32_t>(sw.interfaces.size());
+            netsim::InterfaceConfig port;
+            port.name = "port" + std::to_string(index + 1);
+            port.mac = netsim::design::interface_mac(sw.id, index);
+            sw.interfaces.push_back(port);
+        }
+        const Result<std::string> text = document_to_json(doc);
+        REQUIRE(!text);
+        const std::string message = text ? std::string{} : text.error().message;
+        INFO(message);
+        CHECK(contains(message, "a switch has from 2 to 48 ports, not 49"));
+    }
 }
