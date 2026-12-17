@@ -57,7 +57,11 @@ struct RunReport {
 // Runs the design's network. With a ping, until it finishes (or EventBudget
 // runs out); without one, until nothing is left to do. Fails with ExitBadInput
 // when the network has errors, or the ping names no device, a device whose name
-// is used twice, or something StartPing refuses.
+// is used twice, or something StartPing refuses, or --capture names a device or
+// interface the design does not have (the message lists the ones it has).
+//
+// The frames listed and put in the pcap are those of every cable, or with
+// --capture those one interface saw (capture_interface() in pcap.hpp).
 [[nodiscard]] RunReport run_design(const design::Document& doc, const RunOptions& options);
 
 } // namespace netsim::cli

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "arguments.hpp"
 #include "run.hpp"
@@ -106,13 +107,60 @@ TEST_CASE("a run without a ping sends nothing", "[cli][run]") {
     CHECK(capture.value().records.empty());
 }
 
+TEST_CASE("a capture on one interface lists what it saw, at its own times", "[cli][run]") {
+    RunOptions options = ping(Pc2Address, 1);
+    const RunReport cable = netsim::cli::run_design(two_hosts(), options);
+    options.capture = netsim::cli::CaptureRequest{"PC-2", "eth0"};
+    const RunReport pc2 = netsim::cli::run_design(two_hosts(), options);
+    REQUIRE(cable.exit_code == netsim::cli::ExitSuccess);
+    REQUIRE(pc2.exit_code == netsim::cli::ExitSuccess);
+    CHECK(pc2.errors.empty());
+
+    const netsim::Result<netsim::PcapCapture> all = netsim::read_pcap(cable.pcap);
+    const netsim::Result<netsim::PcapCapture> one = netsim::read_pcap(pc2.pcap);
+    REQUIRE(all);
+    REQUIRE(one);
+    // One cable: the same 4 frames. PC-2 received the ARP request and the
+    // echo request, so it sees them later, when they arrived.
+    const std::vector<netsim::PcapRecord>& a = all.value().records;
+    const std::vector<netsim::PcapRecord>& b = one.value().records;
+    REQUIRE(a.size() == 4);
+    REQUIRE(b.size() == 4);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        CHECK(a[i].data == b[i].data);
+    }
+    CHECK(b[0].time > a[0].time);  // received
+    CHECK(b[1].time == a[1].time); // sent by PC-2
+    CHECK(b[2].time > a[2].time);
+    CHECK(b[3].time == a[3].time);
+    // The ARP request reaches PC-2 after 576 ns of sending (72 bytes with FCS
+    // and preamble, at 1 Gbit/s) and 500 ns of propagation; the cable capture,
+    // stamped at the start, says 0.
+    CHECK(cable.output.starts_with("    1 0.000000000 "));
+    CHECK(pc2.output.starts_with("    1 0.000001076 "));
+}
+
+TEST_CASE("a capture on an interface without a cable warns that it sees nothing", "[cli][run]") {
+    netsim::design::Document doc = two_hosts();
+    doc.network.links.clear();
+    RunOptions options;
+    options.design_path = "lab.json";
+    options.capture = netsim::cli::CaptureRequest{"PC-1", "eth0"};
+    const RunReport report = netsim::cli::run_design(doc, options);
+    CHECK(report.exit_code == netsim::cli::ExitSuccess);
+    CHECK(report.errors.find("warning: --capture: eth0 of \"PC-1\" has no cable") !=
+          std::string::npos);
+    CHECK(report.output.empty());
+}
+
 TEST_CASE("a design or a ping that cannot run exits with 2", "[cli][run]") {
     SECTION("no device has the name") {
         RunOptions options = ping(Pc2Address, 1);
         options.ping = netsim::cli::PingRequest{"PC-9", Pc2Address};
         const RunReport report = netsim::cli::run_design(two_hosts(), options);
         CHECK(report.exit_code == netsim::cli::ExitBadInput);
-        CHECK(report.errors == "error: --ping: no device is named \"PC-9\"\n");
+        CHECK(report.errors ==
+              "error: --ping: no device is named \"PC-9\"; the devices are PC-1 and PC-2\n");
         CHECK(report.output.empty());
     }
     SECTION("two devices have the name") {
@@ -131,6 +179,23 @@ TEST_CASE("a design or a ping that cannot run exits with 2", "[cli][run]") {
         CHECK(report.exit_code == netsim::cli::ExitBadInput);
         CHECK(report.errors.starts_with("error: "));
         CHECK(report.output.empty());
+    }
+    SECTION("--capture names no device") {
+        RunOptions options = ping(Pc2Address, 1);
+        options.capture = netsim::cli::CaptureRequest{"PC-9", "eth0"};
+        const RunReport report = netsim::cli::run_design(two_hosts(), options);
+        CHECK(report.exit_code == netsim::cli::ExitBadInput);
+        CHECK(report.errors ==
+              "error: --capture: no device is named \"PC-9\"; the devices are PC-1 and PC-2\n");
+        CHECK(report.output.empty());
+    }
+    SECTION("--capture names no interface") {
+        RunOptions options = ping(Pc2Address, 1);
+        options.capture = netsim::cli::CaptureRequest{"PC-2", "eth1"};
+        const RunReport report = netsim::cli::run_design(two_hosts(), options);
+        CHECK(report.exit_code == netsim::cli::ExitBadInput);
+        CHECK(report.errors ==
+              "error: --capture: \"PC-2\" has no interface \"eth1\"; it has eth0\n");
     }
     SECTION("the pinging host has no address") {
         netsim::design::Document doc = two_hosts();

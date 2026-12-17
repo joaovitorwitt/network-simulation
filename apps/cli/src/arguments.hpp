@@ -5,6 +5,7 @@
 // program:
 //
 //     netsim run <design.json> [--ping <from> <address>] [--count <n>] [--pcap <file>]
+//                              [--capture <device>:<interface>]
 //     netsim --help
 //     netsim --version
 //
@@ -46,11 +47,22 @@ struct PingRequest {
     friend bool operator==(const PingRequest&, const PingRequest&) = default;
 };
 
+// --capture <device>:<interface>, such as PC-A:eth0. Names only: whether they
+// exist is up to the design, which run_design() checks.
+struct CaptureRequest {
+    std::string device;
+    std::string interface_name;
+
+    friend bool operator==(const CaptureRequest&, const CaptureRequest&) = default;
+};
+
 struct RunOptions {
     std::string design_path;
     std::optional<PingRequest> ping;
     std::uint32_t count = PingDefaultCount; // --count, 1 to PingMaxCount
     std::optional<std::string> pcap_path;
+    // Empty: every link, so a frame through a switch is listed once per cable.
+    std::optional<CaptureRequest> capture;
 
     friend bool operator==(const RunOptions&, const RunOptions&) = default;
 };
@@ -64,8 +76,9 @@ struct Arguments {
 
 // Reads the arguments that follow the program name (argv[1] onwards). No
 // arguments at all means Help. Fails, with a message for people, on an unknown
-// command or option, an option given twice, a missing or wrong value, --count
-// without --ping, and a run without a design file.
+// command or option, an option given twice, a missing or wrong value (a
+// --capture without its ':' or with an empty side), --count without --ping, and
+// a run without a design file.
 [[nodiscard]] Result<Arguments> parse_arguments(std::span<const std::string_view> args);
 
 // What --help prints.
