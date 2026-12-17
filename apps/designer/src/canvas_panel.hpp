@@ -26,10 +26,12 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "cable_tool.hpp"
 #include "canvas_view.hpp"
+#include "queues.hpp"
 #include "run_session.hpp"
 
 namespace netsim::designer {
@@ -90,8 +92,9 @@ struct CanvasState {
 //
 // run is the current run, or nullptr in Edit mode. During a run the editing
 // tools are off (selecting, panning and zooming still work) and the frames on
-// the cables are drawn.
+// the cables are drawn, with the queues that hold frames and the marks of
+// recent drops (`drops`, from update_drop_marks).
 void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* run,
-                  bool keyboard_free, StatusMessage& status);
+                  std::span<const DropMark> drops, bool keyboard_free, StatusMessage& status);
 
 } // namespace netsim::designer

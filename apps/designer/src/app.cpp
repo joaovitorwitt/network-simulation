@@ -5,6 +5,7 @@
 #include <engine/math/vec4.hpp>
 #include <engine/platform/input.hpp>
 #include <engine/render/context.hpp>
+#include <netsim/simulation.hpp>
 
 #include <imgui.h>
 
@@ -20,6 +21,7 @@
 #include "live_tables.hpp"
 #include "properties.hpp"
 #include "properties_panel.hpp"
+#include "queues.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
 
@@ -141,19 +143,37 @@ void update_simulation(App& app) {
     // spent editing before it.
     const engine::core::Nanoseconds elapsed = engine::core::stopwatch_lap(app.frame_clock);
     if (!app.run) {
-        // A new run starts with empty tables.
+        // A new run starts with empty tables and no marks.
         app.live_tables = LiveTables{};
+        app.drop_marks.clear();
         return;
     }
     const RealNanoseconds real = (elapsed > 0) ? static_cast<RealNanoseconds>(elapsed) : 0;
-    if (update_run(*app.run, real) == UpdateOutcome::BudgetExceeded) {
-        app.status = StatusMessage{
-            .text = "Paused: more than " + std::to_string(EventBudgetPerFrame) +
-                    " events in one frame. Lower the speed, then press Play.",
-            .is_error = true,
-        };
+    const bool was_running = !app.run->paused;
+    // The design cannot change during a run, so the problems of the document
+    // are those of the running network: a SwitchLoop among them explains a
+    // storm.
+    switch (update_run(*app.run, real)) {
+        case UpdateOutcome::Paused:
+        case UpdateOutcome::Advanced:
+            break;
+        case UpdateOutcome::BudgetExceeded:
+            app.status = StatusMessage{
+                .text = budget_pause_message(app.problems.problems),
+                .is_error = true,
+            };
+            break;
+        case UpdateOutcome::RecordLimit:
+            app.status = StatusMessage{
+                .text = record_pause_message(transmissions(app.run->simulation).size(),
+                                             app.problems.problems),
+                .is_error = true,
+            };
+            break;
     }
     update_live_tables(app.live_tables, app.run->simulation, real);
+    // The marks fade only while the run moves: a paused run keeps its picture.
+    update_drop_marks(app.drop_marks, queue_views(app.run->simulation), was_running ? real : 0);
 }
 
 void draw_interface(App& app) {
@@ -176,7 +196,7 @@ void draw_interface(App& app) {
     // required.
     if (ImGui::Begin(DiagramPanel, nullptr, diagram_window_flags())) {
         draw_run_controls(app.document, app.run, app.run_panel, app.canvas, app.status);
-        draw_diagram(app.document, app.canvas, app.run ? &*app.run : nullptr,
+        draw_diagram(app.document, app.canvas, app.run ? &*app.run : nullptr, app.drop_marks,
                      !engine::debug_ui::wants_keyboard(*app.ui), app.status);
     }
     ImGui::End();

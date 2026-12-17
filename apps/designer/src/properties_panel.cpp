@@ -26,6 +26,7 @@
 #include "frames_panel.hpp"
 #include "live_tables.hpp"
 #include "properties.hpp"
+#include "queues.hpp"
 #include "run_session.hpp"
 #include "text_input.hpp"
 
@@ -43,6 +44,8 @@ constexpr ImVec4 ErrorFieldColor{0.45f, 0.12f, 0.12f, 1.0f};
 constexpr ImVec4 HighlightColor{0.95f, 0.80f, 0.35f, 0.40f};
 // "Flooded", in the color the diagram gives flooded frames.
 constexpr ImVec4 FloodedColor{1.00f, 0.62f, 0.30f, 1.0f};
+// A queue that dropped frames, in the red of the drop marks on the diagram.
+constexpr ImVec4 DroppedColor{1.00f, 0.42f, 0.38f, 1.0f};
 
 // Labels are this many font heights wide, so the fields line up.
 constexpr float LabelWidthInFonts = 5.0f;
@@ -483,6 +486,29 @@ void draw_speed_choice(design::Document& doc, const LinkConfig& link, StatusMess
     ImGui::EndCombo();
 }
 
+// During a run: each direction's queue, at the sending end of the cable, with
+// the frames waiting in it and how many it dropped since the run started.
+void draw_link_queues(const RunSession& run, const LinkConfig& link) {
+    ImGui::SeparatorText("Queues");
+    for (const Direction direction : {Direction::AToB, Direction::BToA}) {
+        const std::optional<QueueView> view = queue_view(run.simulation, link.id, direction);
+        if (!view.has_value()) {
+            continue;
+        }
+        const QueueView& queue = *view;
+        ImGui::TextUnformatted(queue_direction_text(run.simulation.config, queue).c_str());
+        ImGui::Indent();
+        if (queue.dropped > 0) {
+            ImGui::TextColored(DroppedColor, "%s", queue_summary(queue).c_str());
+        } else {
+            ImGui::TextUnformatted(queue_summary(queue).c_str());
+        }
+        ImGui::Unindent();
+    }
+    hint("A frame that finds the sender busy waits in its queue (queuing delay); one that "
+         "finds the queue full is dropped (packet loss).");
+}
+
 void draw_link(design::Document& doc, const LinkConfig& link, PropertiesState& state,
                const ProblemList& problems, const RunSession* run, StatusMessage& status) {
     const Item item = link_item(link.id);
@@ -502,6 +528,9 @@ void draw_link(design::Document& doc, const LinkConfig& link, PropertiesState& s
         value_row("Queue", std::to_string(link.queue_capacity) + " frames");
     }
     draw_item_problems(problems, item);
+    if (run != nullptr) {
+        draw_link_queues(*run, link);
+    }
 }
 
 const char* item_name(const design::Document& doc, const Item& item) {

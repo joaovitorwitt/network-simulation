@@ -16,6 +16,7 @@
 #include <netsim/design/document.hpp>
 
 #include <optional>
+#include <vector>
 
 #include "canvas_panel.hpp"
 #include "document_file.hpp"
@@ -23,6 +24,7 @@
 #include "frames_panel.hpp"
 #include "live_tables.hpp"
 #include "properties.hpp"
+#include "queues.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
 
@@ -64,6 +66,10 @@ struct App {
     // What the Properties panel's live tables remember: recent changes, each
     // switch's decisions.
     LiveTables live_tables{};
+    // The red marks of queues that dropped a frame a moment ago (#73).
+    // The {} is for GCC: main() builds the App with designated initializers,
+    // and -Wmissing-field-initializers wants every member to have one.
+    std::vector<DropMark> drop_marks{}; // NOLINT(readability-redundant-member-init)
     // Measures the real time between drawn frames, which the run turns into
     // simulated time.
     engine::core::Stopwatch frame_clock = engine::core::stopwatch_start();
