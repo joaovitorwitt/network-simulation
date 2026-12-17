@@ -221,3 +221,34 @@ TEST_CASE("problems are computed again only when the network changes", "[designe
     REQUIRE(design::move_device(doc, DeviceId{2}, {300.0f, 0.0f}));
     CHECK_FALSE(designer::refresh_problems(list, doc.network));
 }
+
+TEST_CASE("a switch's port count is typed as a number", "[designer][properties]") {
+    design::Document doc = two_hosts();
+    const DeviceId sw = design::add_switch(doc, {100.0f, 200.0f});
+    const FieldKey ports{.item = designer::device_item(sw), .field = Field::PortCount};
+    CHECK(designer::field_text(doc, ports) == "8");
+
+    REQUIRE(designer::apply_field(doc, ports, " 24 "));
+    CHECK(designer::field_text(doc, ports) == "24");
+
+    // Not a number, or out of range: refused, with the reason.
+    const Result<void> word = designer::apply_field(doc, ports, "many");
+    REQUIRE(!word);
+    CHECK(word.error().message ==
+          "invalid port count \"many\": type a whole number of ports, such as 8");
+    CHECK(!designer::apply_field(doc, ports, "49"));
+    CHECK(!designer::apply_field(doc, ports, "1"));
+    CHECK(designer::field_text(doc, ports) == "24");
+
+    // A port with a cable cannot go: set_port_count's message stays with the
+    // field, and the switch keeps its ports.
+    const DeviceId pc3 = design::add_host(doc, {300.0f, 200.0f});
+    REQUIRE(design::connect(doc, netsim::LinkEndpoint{pc3, 0}, netsim::LinkEndpoint{sw, 23}));
+    PropertiesState state;
+    designer::begin_edit(state, doc, ports);
+    edit_of(state).text = "8";
+    CHECK(!designer::commit_edit(state, doc));
+    CHECK(edit_of(state).error ==
+          "cannot give \"SW-1\" 8 ports: port24 has a cable: remove it first");
+    CHECK(designer::field_text(doc, ports) == "24");
+}

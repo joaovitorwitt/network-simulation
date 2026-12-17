@@ -2,12 +2,14 @@
 
 #include <netsim/design/document.hpp>
 #include <netsim/ipv4_address.hpp>
+#include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
 #include <netsim/ping_text.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
+#include <netsim/switch.hpp>
 
 #include <algorithm>
 #include <array>
@@ -314,6 +316,100 @@ const char* outcome_text(const Transmission& transmission, SimTime now) {
 
 std::uint64_t frame_number(const Transmission& transmission) {
     return transmission.number + 1;
+}
+
+namespace {
+
+// The decision behind a frame a switch sent, or nullptr.
+const SwitchDecision* decision_of(const Simulation& simulation, const Transmission& transmission) {
+    const std::span<const SwitchDecision> decisions = switch_decisions(simulation);
+    if (!transmission.decision.has_value() || (*transmission.decision >= decisions.size())) {
+        return nullptr;
+    }
+    return &decisions[static_cast<std::size_t>(*transmission.decision)];
+}
+
+std::string port_name(const DeviceConfig* device, std::uint32_t port) {
+    if ((device != nullptr) && (port < device->interfaces.size())) {
+        return device->interfaces[port].name;
+    }
+    return "port " + std::to_string(port + 1);
+}
+
+// "port2", "port2 and port3", "port2, port3 and port4".
+std::string port_list(const DeviceConfig* device, std::span<const std::uint32_t> ports) {
+    std::string text;
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        if (i > 0) {
+            text += (i + 1 == ports.size()) ? " and " : ", ";
+        }
+        text += port_name(device, ports[i]);
+    }
+    return text;
+}
+
+std::string flood_text(const DeviceConfig* device, const SwitchDecision& decision) {
+    if (decision.out_ports.empty()) {
+        return "flooded, but no other port has a cable";
+    }
+    return "flooded out of " + port_list(device, decision.out_ports);
+}
+
+} // namespace
+
+FrameKind frame_kind(const Simulation& simulation, const Transmission& transmission) {
+    const SwitchDecision* decision = decision_of(simulation, transmission);
+    if (decision == nullptr) {
+        return FrameKind::Sent;
+    }
+    return (decision->action == SwitchAction::Flooded) ? FrameKind::Flooded : FrameKind::Forwarded;
+}
+
+std::string switch_decision_text(const NetworkConfig& config, const SwitchDecision& decision) {
+    const DeviceConfig* device = find_device(config, decision.device);
+    const std::string name = (device != nullptr) ? device->name : std::string{"The switch"};
+    const std::string destination = to_string(decision.destination);
+    switch (decision.action) {
+        case SwitchAction::Flooded:
+            if (is_broadcast(decision.destination)) {
+                if (decision.out_ports.empty()) {
+                    return name + " floods every broadcast frame, but no other port has a cable";
+                }
+                return name + " floods every broadcast frame: sent out of " +
+                       port_list(device, decision.out_ports);
+            }
+            if (is_multicast(decision.destination)) {
+                return name + " floods every multicast frame (" + destination +
+                       "): " + flood_text(device, decision);
+            }
+            return name + " does not know " + destination + ": " + flood_text(device, decision);
+        case SwitchAction::Forwarded: {
+            const std::string port = decision.out_ports.empty()
+                                         ? std::string{"?"}
+                                         : port_name(device, decision.out_ports.front());
+            return name + " knows " + destination + " is behind " + port + ": forwarded there only";
+        }
+        case SwitchAction::Filtered:
+            return name + " knows " + destination + " is behind " +
+                   port_name(device, decision.in_port) +
+                   ", where the frame came from: filtered (dropped)";
+        case SwitchAction::DroppedInvalidSource:
+            return name + " dropped the frame: its source " + to_string(decision.source) +
+                   " is a group address";
+        case SwitchAction::DroppedReserved:
+            return name + " dropped the frame: " + destination + " is reserved for the link itself";
+        case SwitchAction::DroppedMalformed:
+            return name + " dropped the frame: it is shorter than an Ethernet header";
+    }
+    return {};
+}
+
+std::string frame_reason(const Simulation& simulation, const Transmission& transmission) {
+    const SwitchDecision* decision = decision_of(simulation, transmission);
+    if (decision == nullptr) {
+        return {};
+    }
+    return switch_decision_text(simulation.config, *decision);
 }
 
 std::optional<DeviceId> receiver(const Simulation& simulation, const Transmission& transmission) {

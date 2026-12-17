@@ -7,15 +7,88 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
+#include <optional>
 #include <ranges>
+#include <span>
 
 namespace netsim::designer {
 
+namespace {
+
+// For the segment center + t * delta, the t at which it leaves a box of this
+// size centered on center: where |t * delta.x| reaches half the width or
+// |t * delta.y| half the height, whichever comes first. The largest float when
+// delta is zero (it never leaves).
+float exit_parameter(engine::math::Vec2 size, engine::math::Vec2 delta) {
+    float t = std::numeric_limits<float>::max();
+    if (delta.x != 0.0f) {
+        t = std::min(t, (size.x / 2.0f) / std::abs(delta.x));
+    }
+    if (delta.y != 0.0f) {
+        t = std::min(t, (size.y / 2.0f) / std::abs(delta.y));
+    }
+    return t;
+}
+
+} // namespace
+
+engine::math::Vec2 device_size(DeviceKind kind) {
+    switch (kind) {
+        case DeviceKind::Host:
+            break;
+        case DeviceKind::Switch:
+            return engine::math::Vec2{SwitchWidth, SwitchHeight};
+    }
+    return engine::math::Vec2{HostWidth, HostHeight};
+}
+
+bool box_contains(engine::math::Vec2 center, engine::math::Vec2 size, engine::math::Vec2 point) {
+    return (std::abs(point.x - center.x) <= size.x / 2.0f) &&
+           (std::abs(point.y - center.y) <= size.y / 2.0f);
+}
+
 bool host_contains(engine::math::Vec2 center, engine::math::Vec2 point) {
-    const float half_width = HostWidth / 2.0f;
-    const float half_height = HostHeight / 2.0f;
-    return (std::abs(point.x - center.x) <= half_width) &&
-           (std::abs(point.y - center.y) <= half_height);
+    return box_contains(center, device_size(DeviceKind::Host), point);
+}
+
+engine::math::Vec2 cable_exit(engine::math::Vec2 center, engine::math::Vec2 size,
+                              engine::math::Vec2 toward) {
+    const engine::math::Vec2 delta = toward - center;
+    const float t = exit_parameter(size, delta);
+    if (t > 1.0f) {
+        // No direction, or the point is inside the box.
+        return center;
+    }
+    return center + (delta * t);
+}
+
+engine::math::Vec2 port_label_position(engine::math::Vec2 center, engine::math::Vec2 size,
+                                       engine::math::Vec2 toward, float distance) {
+    const engine::math::Vec2 exit = cable_exit(center, size, toward);
+    const engine::math::Vec2 delta = toward - center;
+    const float length = engine::math::length(delta);
+    if (length == 0.0f) {
+        return exit;
+    }
+    return exit + (delta * (distance / length));
+}
+
+PortSlot switch_port_slot(engine::math::Vec2 center, std::size_t port_count, std::size_t index) {
+    const float row_width = SwitchWidth - (2.0f * SwitchPortMargin);
+    const float cell = row_width / static_cast<float>(port_count);
+    // A quarter of the cell between slots, but never more than 2 units, so
+    // eight slots look like ports and 48 still have room.
+    const float gap = std::min(cell / 4.0f, 2.0f);
+    const float left = center.x - (row_width / 2.0f);
+    const float bottom = center.y + (SwitchHeight / 2.0f) - SwitchPortMargin;
+    const float x = left + (cell * (static_cast<float>(index) + 0.5f));
+    const float y = bottom - (SwitchPortRowHeight / 2.0f);
+    return PortSlot{
+        .center = {x, y},
+        .size = {cell - gap, SwitchPortRowHeight},
+    };
 }
 
 float distance_to_segment(engine::math::Vec2 point, engine::math::Vec2 a, engine::math::Vec2 b) {
@@ -37,7 +110,8 @@ Item hit_test(const design::Document& doc, engine::math::Vec2 world, float link_
     // Devices first, last to first: the last one drawn is on top.
     for (const DeviceConfig& device : std::views::reverse(doc.network.devices)) {
         const auto position = doc.positions.find(device.id);
-        if ((position != doc.positions.end()) && host_contains(to_vec2(position->second), world)) {
+        if ((position != doc.positions.end()) &&
+            box_contains(to_vec2(position->second), device_size(device.kind), world)) {
             return device_item(device.id);
         }
     }
@@ -94,21 +168,36 @@ engine::math::Vec2 snap_to_grid(engine::math::Vec2 point, float spacing) {
     };
 }
 
-engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 to, float progress) {
+engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 from_size,
+                                  engine::math::Vec2 to, engine::math::Vec2 to_size,
+                                  float progress) {
     // The cable is from + t * (to - from), t from 0 to 1. It leaves the first
-    // rectangle where |t * dx| reaches half the width or |t * dy| half the
-    // height, whichever comes first; by symmetry it enters the second one at
-    // 1 - t.
+    // rectangle at t = start and enters the second at t = end (by symmetry, 1
+    // minus where it would leave the second going the other way). The visible
+    // part is between the two.
     const engine::math::Vec2 delta = to - from;
-    float edge = 0.5f;
-    if (delta.x != 0.0f) {
-        edge = std::min(edge, (HostWidth / 2.0f) / std::abs(delta.x));
+    if ((delta.x == 0.0f) && (delta.y == 0.0f)) {
+        return from;
     }
-    if (delta.y != 0.0f) {
-        edge = std::min(edge, (HostHeight / 2.0f) / std::abs(delta.y));
+    const float start = exit_parameter(from_size, delta);
+    const float end = 1.0f - exit_parameter(to_size, delta);
+    if (start >= end) {
+        // The rectangles overlap: no visible part.
+        return from + (delta * std::clamp((start + end) / 2.0f, 0.0f, 1.0f));
     }
-    const float t = edge + ((1.0f - (2.0f * edge)) * std::clamp(progress, 0.0f, 1.0f));
+    const float t = start + ((end - start) * std::clamp(progress, 0.0f, 1.0f));
     return from + (delta * t);
+}
+
+std::optional<std::size_t> frame_at(std::span<const engine::math::Vec2> centers,
+                                    engine::math::Vec2 point) {
+    const engine::math::Vec2 size{FrameWidth, FrameHeight};
+    for (std::size_t i = centers.size(); i > 0; --i) {
+        if (box_contains(centers[i - 1], size, point)) {
+            return i - 1;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace netsim::designer

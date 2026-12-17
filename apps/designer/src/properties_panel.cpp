@@ -11,8 +11,10 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -169,8 +171,95 @@ void draw_arp_cache(const RunSession& run, const DeviceConfig& device) {
     ImGui::EndTable();
 }
 
+std::string end_text(const design::Document& doc, const LinkEndpoint& end) {
+    const DeviceConfig* device = design::find_device(doc, end.device);
+    if (device == nullptr) {
+        return "?";
+    }
+    std::string text = device->name;
+    if (end.interface_index < device->interfaces.size()) {
+        text += ' ';
+        text += device->interfaces[end.interface_index].name;
+    }
+    return text;
+}
+
+// What the cable in one port of a switch leads to: "PC-1 eth0", or empty.
+std::string port_peer(const design::Document& doc, DeviceId device, std::uint32_t port) {
+    const LinkConfig* link = design::link_at(doc, device, port);
+    if (link == nullptr) {
+        return {};
+    }
+    const bool on_a = (link->a.device == device) && (link->a.interface_index == port);
+    return end_text(doc, on_a ? link->b : link->a);
+}
+
+// Every port of a switch: its name, its MAC address and what it is plugged
+// into, so the names on the diagram can be matched with the switch's table.
+void draw_port_table(const design::Document& doc, const DeviceConfig& device) {
+    ImGui::SeparatorText("Ports");
+    // NOLINTBEGIN(bugprone-signed-bitwise): ImGui's flags are int enums.
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+                                  ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                                  ImGuiTableFlags_ScrollY;
+    // NOLINTEND(bugprone-signed-bitwise)
+    // Up to ten rows tall, then a scroll bar: a 48-port switch would push
+    // the problems out of sight.
+    constexpr std::size_t MaxRows = 10;
+    const auto rows = static_cast<float>(std::min(device.interfaces.size(), MaxRows) + 1);
+    const ImVec2 size{0.0f, (rows * ImGui::GetFrameHeight()) + ImGui::GetStyle().ScrollbarSize};
+    if (!ImGui::BeginTable("ports", 3, flags, size)) {
+        return;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Port");
+    ImGui::TableSetupColumn("MAC address");
+    ImGui::TableSetupColumn("Connected to");
+    ImGui::TableHeadersRow();
+    for (std::uint32_t port = 0; port < device.interfaces.size(); ++port) {
+        const InterfaceConfig& interface = device.interfaces[port];
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(interface.name.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(to_string(interface.mac).c_str());
+        ImGui::TableNextColumn();
+        const std::string peer = port_peer(doc, device.id, port);
+        if (peer.empty()) {
+            ImGui::TextDisabled("free");
+        } else {
+            ImGui::TextUnformatted(peer.c_str());
+        }
+    }
+    ImGui::EndTable();
+}
+
+// A switch: its name and port count, then its ports. A switch has no address
+// and no gateway: it forwards frames, it sends none of its own.
+void draw_switch(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
+                 const ProblemList& problems, const RunSession* run, StatusMessage& status) {
+    const Item item = device_item(device.id);
+    ImGui::TextUnformatted(device.name.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("(switch)");
+    ImGui::Separator();
+    if (run == nullptr) {
+        text_field("Name", "", FieldKey{item, Field::Name}, doc, state, status);
+        text_field("Ports", "2 to 48", FieldKey{item, Field::PortCount}, doc, state, status);
+    } else {
+        value_row("Name", device.name);
+        value_row("Ports", std::to_string(device.interfaces.size()));
+    }
+    draw_item_problems(problems, item);
+    draw_port_table(doc, device);
+}
+
 void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
                  const ProblemList& problems, const RunSession* run, StatusMessage& status) {
+    if (device.kind == DeviceKind::Switch) {
+        draw_switch(doc, device, state, problems, run, status);
+        return;
+    }
     const Item item = device_item(device.id);
     ImGui::TextUnformatted(device.name.c_str());
     ImGui::SameLine();
@@ -201,19 +290,6 @@ void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesSt
         // device is the same as the document's.
         draw_arp_cache(*run, device);
     }
-}
-
-std::string end_text(const design::Document& doc, const LinkEndpoint& end) {
-    const DeviceConfig* device = design::find_device(doc, end.device);
-    if (device == nullptr) {
-        return "?";
-    }
-    std::string text = device->name;
-    if (end.interface_index < device->interfaces.size()) {
-        text += ' ';
-        text += device->interfaces[end.interface_index].name;
-    }
-    return text;
 }
 
 constexpr std::array<LinkSpeed, 3> Speeds{
@@ -300,7 +376,7 @@ void draw_properties_panel(const char* title, design::Document& doc, const Item&
     // the text it holds while typing) never carries over to the other.
     switch (selection.kind) {
         case ItemKind::None:
-            ImGui::TextDisabled("Select a host or a cable to see its settings.");
+            ImGui::TextDisabled("Select a host, a switch or a cable to see its settings.");
             break;
         case ItemKind::Device:
             if (const DeviceConfig* device = design::find_device(doc, selection.device)) {

@@ -82,12 +82,14 @@ void record_drop(Simulation& simulation, const SendFrameEvent& send,
     t.start_time = current_time(simulation.events);
     t.frame = send.frame;
     t.outcome = outcome;
+    t.decision = send.decision;
     simulation.record.push_back(std::move(t));
 }
 
 // Puts a frame on the cable now. The sender must be free.
 void start_transmission(Simulation& simulation, std::size_t link, Direction direction,
-                        std::vector<std::uint8_t> frame) {
+                        detail::QueuedFrame queued) {
+    std::vector<std::uint8_t>& frame = queued.frame;
     const LinkConfig& config = simulation.config.links[link];
     Channel& channel = channel_of(simulation, link, direction);
     NETSIM_CORE_ASSERT(!channel.busy, "a frame was started while the sender was busy");
@@ -109,6 +111,7 @@ void start_transmission(Simulation& simulation, std::size_t link, Direction dire
     t.arrival_time = arrival;
     t.frame = std::move(frame);
     t.outcome = TransmissionOutcome::Delivered;
+    t.decision = queued.decision;
     simulation.record.push_back(std::move(t));
 
     channel.busy = true;
@@ -129,13 +132,13 @@ void send_frame(Simulation& simulation, SendFrameEvent& send) {
     Channel& channel = channel_of(simulation, attachment->link, attachment->direction);
     if (!channel.busy) {
         start_transmission(simulation, attachment->link, attachment->direction,
-                           std::move(send.frame));
+                           detail::QueuedFrame{std::move(send.frame), send.decision});
         return;
     }
     // The capacity counts frames waiting, not the one being sent.
     const std::uint32_t capacity = simulation.config.links[attachment->link].queue_capacity;
     if (channel.waiting.size() < capacity) {
-        channel.waiting.push_back(std::move(send.frame));
+        channel.waiting.push_back(detail::QueuedFrame{std::move(send.frame), send.decision});
         return;
     }
     ++channel.dropped;
@@ -145,7 +148,7 @@ void send_frame(Simulation& simulation, SendFrameEvent& send) {
 // Does what a host asked for, in the order it asked.
 void carry_out(Simulation& simulation, std::size_t device, detail::HostActions& actions) {
     for (detail::FrameToSend& frame : actions.frames) {
-        SendFrameEvent send{device, frame.interface_index, std::move(frame.frame)};
+        SendFrameEvent send{device, frame.interface_index, std::move(frame.frame), std::nullopt};
         send_frame(simulation, send);
     }
     for (const detail::TimerToSet& timer : actions.timers) {
@@ -204,7 +207,7 @@ void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
     if (channel.waiting.empty()) {
         return;
     }
-    std::vector<std::uint8_t> next = std::move(channel.waiting.front());
+    detail::QueuedFrame next = std::move(channel.waiting.front());
     channel.waiting.pop_front();
     start_transmission(simulation, sender_free.link, sender_free.direction, std::move(next));
 }
@@ -274,12 +277,17 @@ void switch_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::si
     decision.action = verdict.action;
     decision.learning = verdict.learning;
     decision.out_ports = verdict.out_ports;
+    const std::uint64_t decision_index = simulation.decisions.size();
     simulation.decisions.push_back(std::move(decision));
 
     for (const std::uint32_t port : verdict.out_ports) {
         // A copy, made before send_frame adds to the record (which can move
         // the frame being copied).
-        SendFrameEvent send{device, port, simulation.record[arrival.transmission].frame};
+        SendFrameEvent send;
+        send.device = device;
+        send.interface_index = port;
+        send.frame = simulation.record[arrival.transmission].frame;
+        send.decision = decision_index;
         send_frame(simulation, send);
     }
 }
@@ -355,7 +363,10 @@ Result<void> schedule_test_frame(Simulation& simulation, SimTime time, const Sen
     if (!frame) {
         return frame.error();
     }
-    SendFrameEvent event{device.value(), send.interface_index, std::move(frame.value())};
+    SendFrameEvent event;
+    event.device = device.value();
+    event.interface_index = send.interface_index;
+    event.frame = std::move(frame.value());
     schedule(simulation.events, time, detail::SimEvent{std::move(event)});
     return ok();
 }

@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "cable_tool.hpp"
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
 #include "run_session.hpp"
@@ -48,25 +49,43 @@ const char* device_name(const design::Document& doc, DeviceId device) {
     return (config != nullptr) ? config->name.c_str() : "?";
 }
 
-bool has_device(const NetworkConfig& config, DeviceId device) {
-    return std::ranges::any_of(
-        config.devices, [device](const DeviceConfig& candidate) { return candidate.id == device; });
+// Only hosts send frames and pings (switches send nothing of their own), so
+// the lists of the Run and Ping panels hold hosts only.
+bool is_host(const DeviceConfig& device) {
+    return device.kind == DeviceKind::Host;
 }
 
-// Puts sensible devices in the "Send a test frame" lists: the first two of
+bool has_host(const NetworkConfig& config, DeviceId device) {
+    return std::ranges::any_of(config.devices, [device](const DeviceConfig& candidate) {
+        return (candidate.id == device) && is_host(candidate);
+    });
+}
+
+std::vector<DeviceId> host_ids(const NetworkConfig& config) {
+    std::vector<DeviceId> hosts;
+    for (const DeviceConfig& device : config.devices) {
+        if (is_host(device)) {
+            hosts.push_back(device.id);
+        }
+    }
+    return hosts;
+}
+
+// Puts sensible hosts in the "Send a test frame" lists: the first two of
 // the network, unless the user's choices are still there.
 void choose_default_devices(const NetworkConfig& config, RunPanelState& panel) {
-    if (config.devices.empty()) {
+    const std::vector<DeviceId> hosts = host_ids(config);
+    if (hosts.empty()) {
         return;
     }
-    if (!has_device(config, panel.send_from)) {
-        panel.send_from = config.devices.front().id;
+    if (!has_host(config, panel.send_from)) {
+        panel.send_from = hosts.front();
     }
-    if (!has_device(config, panel.send_to)) {
-        panel.send_to = (config.devices.size() > 1) ? config.devices[1].id : config.devices[0].id;
+    if (!has_host(config, panel.send_to)) {
+        panel.send_to = (hosts.size() > 1) ? hosts[1] : hosts[0];
     }
-    if (!has_device(config, panel.ping_from)) {
-        panel.ping_from = config.devices.front().id;
+    if (!has_host(config, panel.ping_from)) {
+        panel.ping_from = hosts.front();
     }
     if (panel.ping_to.empty()) {
         // The first other host that has an address.
@@ -95,7 +114,8 @@ void start(const design::Document& doc, std::optional<RunSession>& run, RunPanel
     }
     // Whatever editing was half done is dropped: the design is frozen now.
     canvas.drag = Drag::None;
-    canvas.cable_start.reset();
+    cancel_cable(canvas.cable);
+    canvas.open_port_menu = false;
     panel.ping_text_seen = 0;
     choose_default_devices(run->simulation.config, panel);
     set_status(status, "Running. Ping from the Ping panel, then press Next frame to follow it.");
@@ -108,6 +128,9 @@ void draw_device_list(const char* id, const design::Document& doc, const Network
         return;
     }
     for (const DeviceConfig& device : config.devices) {
+        if (!is_host(device)) {
+            continue;
+        }
         const bool selected = (device.id == chosen);
         if (ImGui::Selectable(device.name.c_str(), selected)) {
             chosen = device.id;
@@ -122,7 +145,7 @@ void draw_device_list(const char* id, const design::Document& doc, const Network
 void draw_send_controls(const design::Document& doc, RunSession& run, RunPanelState& panel,
                         StatusMessage& status) {
     const NetworkConfig& config = run.simulation.config;
-    if (config.devices.empty()) {
+    if (host_ids(config).empty()) {
         ImGui::TextDisabled("Add hosts to the design to send frames.");
         return;
     }
@@ -281,7 +304,7 @@ void draw_ping_panel(const char* title, const design::Document& doc, std::option
     }
     RunSession& session = *run;
     const NetworkConfig& config = session.simulation.config;
-    if (config.devices.empty()) {
+    if (host_ids(config).empty()) {
         ImGui::TextDisabled("Add hosts to the design to ping.");
         ImGui::End();
         return;

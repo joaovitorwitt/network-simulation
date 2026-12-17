@@ -11,21 +11,36 @@
 //           at the canvas's top-left corner. Camera2D converts between the
 //           two; the panel adds the canvas's place on the screen.
 //
-// A host is a rectangle centered on its position; a link is the segment
-// between the centers of the two devices it joins.
+// A device is a rectangle centered on its position: a host is nearly square, a
+// switch wide and flat, like the real boxes, so the two are never confused. A
+// link is the segment between the centers of the two devices it joins.
 
 #include <engine/math/vec2.hpp>
 #include <engine/render/camera_2d.hpp>
 #include <netsim/design/document.hpp>
 #include <netsim/network_config.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 
 namespace netsim::designer {
 
 // Size of a host's rectangle, in world units.
 constexpr float HostWidth = 96.0f;
 constexpr float HostHeight = 56.0f;
+
+// Size of a switch's rectangle. Its ports are a row of small slots along the
+// bottom edge (switch_port_slot), so the port count shows at a glance.
+constexpr float SwitchWidth = 176.0f;
+constexpr float SwitchHeight = 48.0f;
+constexpr float SwitchPortMargin = 8.0f;     // from the box's sides and bottom to the row
+constexpr float SwitchPortRowHeight = 10.0f; // the height of a slot
+
+// A frame on a cable: a small rectangle.
+constexpr float FrameWidth = 22.0f;
+constexpr float FrameHeight = 14.0f;
 
 // The zoom range: from a quarter of the normal size to four times it.
 constexpr float MinZoom = 0.25f;
@@ -62,9 +77,44 @@ struct Item {
     return design::Position{.x = point.x, .y = point.y};
 }
 
+// The size of a device's rectangle: HostWidth x HostHeight or SwitchWidth x
+// SwitchHeight.
+[[nodiscard]] engine::math::Vec2 device_size(DeviceKind kind);
+
+// True when point is inside the rectangle of this size centered on center, or
+// on its edge.
+[[nodiscard]] bool box_contains(engine::math::Vec2 center, engine::math::Vec2 size,
+                                engine::math::Vec2 point);
+
 // True when point is inside the rectangle of a host centered on center, or on
 // its edge.
 [[nodiscard]] bool host_contains(engine::math::Vec2 center, engine::math::Vec2 point);
+
+// Where the segment from the center of a box toward a point leaves the box:
+// where a cable comes out of a device. The center itself when the point is
+// the center (there is no direction), or inside the box.
+[[nodiscard]] engine::math::Vec2 cable_exit(engine::math::Vec2 center, engine::math::Vec2 size,
+                                            engine::math::Vec2 toward);
+
+// Where the name of the port a cable uses ("port3") is drawn: on the cable,
+// `distance` world units outside the switch's edge, so each name sits next to
+// its own cable. The cable_exit when there is no direction.
+[[nodiscard]] engine::math::Vec2 port_label_position(engine::math::Vec2 center,
+                                                     engine::math::Vec2 size,
+                                                     engine::math::Vec2 toward, float distance);
+
+// One port of a switch as drawn: a slot in the row along the box's bottom.
+struct PortSlot {
+    engine::math::Vec2 center{0.0f, 0.0f};
+    engine::math::Vec2 size{0.0f, 0.0f};
+};
+
+// The slot of port `index` (0 is port1, on the left) of a switch with
+// `port_count` ports centered on `center`. The row spans the box's width
+// minus its margins and is cut into port_count equal cells; each slot fills
+// its cell but for a small gap. port_count must not be 0.
+[[nodiscard]] PortSlot switch_port_slot(engine::math::Vec2 center, std::size_t port_count,
+                                        std::size_t index);
 
 // The shortest distance from point to the segment from a to b. When a and b
 // are the same point, the distance to that point.
@@ -90,13 +140,20 @@ struct Item {
 [[nodiscard]] engine::render::Camera2D camera_centered(const design::Document& doc,
                                                        engine::math::Vec2 view_size);
 
-// Where a frame is drawn on the cable from the host centered on `from` to the
-// host centered on `to`, at `progress` (0 to 1) of its way. The frame travels
-// the visible part of the cable, from the edge of one rectangle to the edge of
-// the other, so it is never hidden under a host. When the hosts overlap there
-// is no visible part, and the frame stays halfway.
-[[nodiscard]] engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 to,
-                                                float progress);
+// Where a frame is drawn on the cable from the device centered on `from` (a
+// rectangle of from_size) to the one centered on `to` (to_size), at `progress`
+// (0 to 1) of its way. The frame travels the visible part of the cable, from
+// the edge of one rectangle to the edge of the other, so it is never hidden
+// under a device. When the rectangles overlap there is no visible part, and
+// the frame stays in the middle of the overlap.
+[[nodiscard]] engine::math::Vec2 frame_position(engine::math::Vec2 from,
+                                                engine::math::Vec2 from_size, engine::math::Vec2 to,
+                                                engine::math::Vec2 to_size, float progress);
+
+// The frame under a world point, given where each frame is drawn (centers):
+// the last one that contains it, since later frames are drawn on top.
+[[nodiscard]] std::optional<std::size_t> frame_at(std::span<const engine::math::Vec2> centers,
+                                                  engine::math::Vec2 point);
 
 // The grid point nearest to point, for a grid with lines every spacing world
 // units through the origin.

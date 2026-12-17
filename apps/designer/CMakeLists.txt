@@ -5,6 +5,7 @@
 # designer_logic: the editor's pure parts (geometry, hit testing, runs, files), with no ImGui,
 # so designer_tests can check them without a window.
 add_library(designer_logic STATIC
+    src/cable_tool.cpp
     src/canvas_view.cpp
     src/document_file.cpp
     src/frame_inspector.cpp

@@ -24,6 +24,7 @@
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
+#include <netsim/switch.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -186,5 +187,31 @@ struct FrameInFlight {
 // The device at the far end of the transmission's cable, if it had one.
 [[nodiscard]] std::optional<DeviceId> receiver(const Simulation& simulation,
                                                const Transmission& transmission);
+
+// --- Switches -------------------------------------------------------------------
+
+// Who put a frame on its cable, and why: the diagram marks flooded frames
+// differently from the others (Kurose and Ross, 8th ed., 6.4.3).
+enum class FrameKind : std::uint8_t {
+    Sent,      // a host sent it
+    Forwarded, // a switch knew where the destination was and sent it there only
+    Flooded,   // a switch sent a copy out of every other port
+};
+
+[[nodiscard]] FrameKind frame_kind(const Simulation& simulation, const Transmission& transmission);
+
+// One line on what a switch did with a frame and why, using the names of the
+// running network:
+//
+//     SW-1 does not know 02:00:00:00:02:00: flooded out of port2 and port3
+//     SW-1 knows 02:00:00:00:01:00 is behind port1: forwarded there only
+//     SW-1 floods every broadcast frame: sent out of port2 and port3
+[[nodiscard]] std::string switch_decision_text(const NetworkConfig& config,
+                                               const SwitchDecision& decision);
+
+// Why a switch sent this frame (switch_decision_text of its decision). Empty
+// for a frame a host sent.
+[[nodiscard]] std::string frame_reason(const Simulation& simulation,
+                                       const Transmission& transmission);
 
 } // namespace netsim::designer
