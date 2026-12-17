@@ -220,8 +220,7 @@ TEST_CASE("one broadcast circles a triangle of switches forever", "[switch][loop
     }));
 }
 
-TEST_CASE("with a doubled cable the copies multiply until frames are dropped",
-          "[switch][loop]") {
+TEST_CASE("with a doubled cable the copies multiply until frames are dropped", "[switch][loop]") {
     Simulation sim = storm(doubled_triangle());
     advance_until(sim, 10 * Microsecond, Unlimited);
     const std::size_t after_10_us = transmissions(sim).size();
