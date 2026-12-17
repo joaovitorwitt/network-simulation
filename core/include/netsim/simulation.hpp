@@ -169,6 +169,7 @@ using SimEvent = std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent, Sen
 struct Channel {
     bool busy = false;
     std::deque<std::vector<std::uint8_t>> waiting; // first in, first out
+    std::uint64_t dropped = 0;                     // frames that found the queue full
 };
 
 struct LinkState {
@@ -281,5 +282,32 @@ bool step(Simulation& simulation);
 // Every frame that switches handled, in the order they handled them. The span
 // is valid until the simulation changes.
 [[nodiscard]] std::span<const SwitchDecision> switch_decisions(const Simulation& simulation);
+
+// --- Queues -------------------------------------------------------------------
+
+// One direction of a link as it stands now, from the sending end. A frame
+// that finds the sender busy waits in its queue; one that finds the queue
+// full is dropped (Kurose and Ross, 8th ed., 1.4.2: the waiting is queuing
+// delay, the drop is packet loss). During a broadcast storm the queues of a
+// loop fill up and stay full.
+struct QueueView {
+    LinkId link;
+    Direction direction = Direction::AToB;
+    DeviceId sender; // the device at the sending end
+    std::uint32_t sender_interface = 0;
+    bool sending = false;       // a frame or its interframe gap is on the wire
+    std::uint32_t waiting = 0;  // frames in the queue, not counting the one being sent
+    std::uint32_t capacity = 0; // the link's queue_capacity
+    std::uint64_t dropped = 0;  // frames dropped because the queue was full, since the start
+    friend bool operator==(const QueueView&, const QueueView&) = default;
+};
+
+// Every direction of every link: the links in list order, a to b before b to
+// a. For the editor to draw.
+[[nodiscard]] std::vector<QueueView> queue_views(const Simulation& simulation);
+
+// One direction of one link. Empty when the link is not in the network.
+[[nodiscard]] std::optional<QueueView> queue_view(const Simulation& simulation, LinkId link,
+                                                  Direction direction);
 
 } // namespace netsim

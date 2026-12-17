@@ -267,13 +267,24 @@ void claim_interface(const LinkConfig& link, const LinkEndpoint& end, const Devi
     }
 }
 
-void check_links(const NetworkConfig& config, const DeviceIndex& index,
-                 std::vector<Problem>& problems) {
+// A link with no error of its own, by the positions of its devices in
+// config.devices.
+struct SoundLink {
+    LinkId id;
+    std::size_t device_a = 0;
+    std::size_t device_b = 0;
+};
+
+// Checks every link and returns those with no error, in list order.
+std::vector<SoundLink> check_links(const NetworkConfig& config, const DeviceIndex& index,
+                                   std::vector<Problem>& problems) {
     std::map<LinkId, std::size_t> first_with_id;
     InterfaceUse link_on_interface;
+    std::vector<SoundLink> sound;
 
     for (std::size_t i = 0; i < config.links.size(); ++i) {
         const LinkConfig& link = config.links[i];
+        const std::size_t problems_before = problems.size();
 
         if (!first_with_id.emplace(link.id, i).second) {
             std::string message = describe_link(link) + ": another link already has id " +
@@ -296,6 +307,120 @@ void check_links(const NetworkConfig& config, const DeviceIndex& index,
 
         claim_interface(link, link.a, *device_a, link_on_interface, problems);
         claim_interface(link, link.b, *device_b, link_on_interface, problems);
+        if (problems.size() == problems_before) {
+            SoundLink good;
+            good.id = link.id;
+            good.device_a = index.position.find(link.a.device)->second;
+            good.device_b = index.position.find(link.b.device)->second;
+            sound.push_back(good);
+        }
+    }
+    return sound;
+}
+
+// --- Loops of switches -----------------------------------------------------------
+
+// The switches joined so far, as a forest: a set of trees (Cormen et al.,
+// "Introduction to Algorithms", chapter 21, and Sedgewick's union-find). Each
+// device starts alone; a link between two trees joins them and becomes a tree
+// edge; a link inside one tree closes a loop. The loop is that link plus the
+// path between its ends in the tree, which is unique.
+struct SwitchForest {
+    std::vector<std::size_t> parent;                 // union-find: parent[i] == i at a root
+    std::vector<std::vector<std::size_t>> neighbors; // tree edges, in the order they were added
+};
+
+std::size_t find_root(SwitchForest& forest, std::size_t device) {
+    while (forest.parent[device] != device) {
+        // Path halving: point to the grandparent, so later searches are short.
+        forest.parent[device] = forest.parent[forest.parent[device]];
+        device = forest.parent[device];
+    }
+    return device;
+}
+
+// The devices on the tree path from `from` to `to`, both included. They are
+// in the same tree. A breadth-first search in the order the neighbors were
+// added: the same input always gives the same path (ADR-0003).
+std::vector<std::size_t> tree_path(const SwitchForest& forest, std::size_t from, std::size_t to) {
+    constexpr auto None = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> came_from(forest.neighbors.size(), None);
+    std::vector<std::size_t> frontier{from};
+    came_from[from] = from;
+    for (std::size_t next = 0; next < frontier.size() && came_from[to] == None; ++next) {
+        const std::size_t device = frontier[next];
+        for (const std::size_t neighbor : forest.neighbors[device]) {
+            if (came_from[neighbor] == None) {
+                came_from[neighbor] = device;
+                frontier.push_back(neighbor);
+            }
+        }
+    }
+    std::vector<std::size_t> path{to};
+    while (path.back() != from) {
+        path.push_back(came_from[path.back()]);
+    }
+    std::ranges::reverse(path);
+    return path;
+}
+
+// The loop in a fixed order for the message: it starts at the device that
+// comes first in the list and goes towards whichever of its two neighbors in
+// the loop comes first. So a triangle reads "SW-1, SW-2 and SW-3" whichever
+// link closed it.
+std::vector<std::size_t> loop_in_reading_order(std::vector<std::size_t> loop) {
+    std::ranges::rotate(loop, std::ranges::min_element(loop));
+    if (loop.size() > 2 && loop.back() < loop[1]) {
+        std::ranges::reverse(loop.begin() + 1, loop.end());
+    }
+    return loop;
+}
+
+// "SW-1 and SW-2", "SW-1, SW-2 and SW-3".
+std::string name_list(const NetworkConfig& config, const std::vector<std::size_t>& devices) {
+    std::string names;
+    for (std::size_t i = 0; i < devices.size(); ++i) {
+        if (i > 0) {
+            names += i + 1 == devices.size() ? " and " : ", ";
+        }
+        names += config.devices[devices[i]].name;
+    }
+    return names;
+}
+
+void check_switch_loops(const NetworkConfig& config, std::span<const SoundLink> links,
+                        std::vector<Problem>& problems) {
+    SwitchForest forest;
+    forest.parent.resize(config.devices.size());
+    for (std::size_t i = 0; i < forest.parent.size(); ++i) {
+        forest.parent[i] = i;
+    }
+    forest.neighbors.resize(config.devices.size());
+
+    for (const SoundLink& link : links) {
+        // A host does not pass frames on, so a loop through one is no loop.
+        if (config.devices[link.device_a].kind != DeviceKind::Switch ||
+            config.devices[link.device_b].kind != DeviceKind::Switch) {
+            continue;
+        }
+        const std::size_t root_a = find_root(forest, link.device_a);
+        const std::size_t root_b = find_root(forest, link.device_b);
+        if (root_a != root_b) {
+            forest.parent[root_b] = root_a;
+            forest.neighbors[link.device_a].push_back(link.device_b);
+            forest.neighbors[link.device_b].push_back(link.device_a);
+            continue;
+        }
+        const std::vector<std::size_t> loop =
+            loop_in_reading_order(tree_path(forest, link.device_a, link.device_b));
+        Problem problem;
+        problem.kind = ProblemKind::SwitchLoop;
+        problem.severity = Severity::Warning;
+        problem.link = link.id;
+        problem.message = name_list(config, loop) +
+                          " form a loop: without STP, a broadcast frame will circle forever "
+                          "(broadcast storm)";
+        problems.push_back(std::move(problem));
     }
 }
 
@@ -305,7 +430,8 @@ std::vector<Problem> validate(const NetworkConfig& config) {
     std::vector<Problem> problems;
     DeviceIndex index;
     check_devices(config, index, problems);
-    check_links(config, index, problems);
+    const std::vector<SoundLink> sound_links = check_links(config, index, problems);
+    check_switch_loops(config, sound_links, problems);
     return problems;
 }
 

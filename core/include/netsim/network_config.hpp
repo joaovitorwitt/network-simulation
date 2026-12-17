@@ -147,6 +147,7 @@ enum class ProblemKind : std::uint8_t {
     MissingInterface,       // an end names an interface index the device does not have
     LinkToSameDevice,       // both ends are on one device
     InterfaceAlreadyLinked, // an earlier link already uses this interface
+    SwitchLoop,             // the link closes a loop of switches (a warning)
 };
 
 enum class Severity : std::uint8_t {
@@ -183,6 +184,18 @@ struct Problem {
 //
 // A switch works below IP: an IPv4 address on one of its ports, or a default
 // gateway, is an error (and the address is not checked any further).
+//
+// Loops of switches come last, as warnings: running one is the lesson. With
+// no spanning tree protocol (out of version 1), a broadcast frame that enters
+// a loop is copied around it forever (Kurose and Ross, 8th ed., 6.4.3). The
+// links between switches are taken in list order, each joining two groups of
+// switches; a link whose two switches are already joined closes a loop and
+// gets the warning, which names the switches of that loop in order, starting
+// from the first one in the device list. So there is one warning per
+// independent loop: two separate loops give two, two cables between the same
+// switches give one, and four switches all joined to each other give three
+// (six links, of which three join groups). Every other loop is made of these.
+// Only links with no error of their own count.
 [[nodiscard]] std::vector<Problem> validate(const NetworkConfig& config);
 
 // True when at least one problem is an error, so the network cannot run.

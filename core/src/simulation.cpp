@@ -138,6 +138,7 @@ void send_frame(Simulation& simulation, SendFrameEvent& send) {
         channel.waiting.push_back(std::move(send.frame));
         return;
     }
+    ++channel.dropped;
     record_drop(simulation, send, attachment, TransmissionOutcome::DroppedQueueFull);
 }
 
@@ -582,6 +583,48 @@ std::optional<std::vector<SwitchEntry>> switch_table(const Simulation& simulatio
 
 std::span<const SwitchDecision> switch_decisions(const Simulation& simulation) {
     return simulation.decisions;
+}
+
+namespace {
+
+QueueView make_queue_view(const Simulation& simulation, std::size_t link, Direction direction) {
+    const LinkConfig& config = simulation.config.links[link];
+    const detail::LinkState& state = simulation.links[link];
+    const Channel& channel = direction == Direction::AToB ? state.a_to_b : state.b_to_a;
+    const LinkEndpoint& sender = direction == Direction::AToB ? config.a : config.b;
+    QueueView view;
+    view.link = config.id;
+    view.direction = direction;
+    view.sender = sender.device;
+    view.sender_interface = sender.interface_index;
+    view.sending = channel.busy;
+    // send_frame never lets the queue grow past the capacity, a std::uint32_t.
+    view.waiting = static_cast<std::uint32_t>(channel.waiting.size());
+    view.capacity = config.queue_capacity;
+    view.dropped = channel.dropped;
+    return view;
+}
+
+} // namespace
+
+std::vector<QueueView> queue_views(const Simulation& simulation) {
+    std::vector<QueueView> views;
+    views.reserve(2 * simulation.links.size());
+    for (std::size_t link = 0; link < simulation.links.size(); ++link) {
+        views.push_back(make_queue_view(simulation, link, Direction::AToB));
+        views.push_back(make_queue_view(simulation, link, Direction::BToA));
+    }
+    return views;
+}
+
+std::optional<QueueView> queue_view(const Simulation& simulation, LinkId link,
+                                    Direction direction) {
+    for (std::size_t i = 0; i < simulation.config.links.size(); ++i) {
+        if (simulation.config.links[i].id == link) {
+            return make_queue_view(simulation, i, direction);
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace netsim
