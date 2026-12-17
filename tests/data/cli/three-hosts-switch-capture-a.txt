@@ -1,0 +1,20 @@
+    1 0.000000000 02:00:00:00:01:00 -> ff:ff:ff:ff:ff:ff ARP 60 Who has 192.0.2.2? Tell 192.0.2.1
+    2 0.000004304 02:00:00:00:02:00 -> 02:00:00:00:01:00 ARP 60 192.0.2.2 is at 02:00:00:00:02:00
+    3 0.000004304 192.0.2.1 -> 192.0.2.2 ICMP 98 Echo (ping) request  id=0x0001, seq=1, ttl=64
+    4 0.000009824 192.0.2.2 -> 192.0.2.1 ICMP 98 Echo (ping) reply    id=0x0001, seq=1, ttl=64
+    5 1.000000000 192.0.2.1 -> 192.0.2.2 ICMP 98 Echo (ping) request  id=0x0001, seq=2, ttl=64
+    6 1.000005520 192.0.2.2 -> 192.0.2.1 ICMP 98 Echo (ping) reply    id=0x0001, seq=2, ttl=64
+    7 2.000000000 192.0.2.1 -> 192.0.2.2 ICMP 98 Echo (ping) request  id=0x0001, seq=3, ttl=64
+    8 2.000005520 192.0.2.2 -> 192.0.2.1 ICMP 98 Echo (ping) reply    id=0x0001, seq=3, ttl=64
+    9 3.000000000 192.0.2.1 -> 192.0.2.2 ICMP 98 Echo (ping) request  id=0x0001, seq=4, ttl=64
+   10 3.000005520 192.0.2.2 -> 192.0.2.1 ICMP 98 Echo (ping) reply    id=0x0001, seq=4, ttl=64
+
+PING 192.0.2.2 (192.0.2.2) 56(84) bytes of data.
+64 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=0.009 ms
+64 bytes from 192.0.2.2: icmp_seq=2 ttl=64 time=0.005 ms
+64 bytes from 192.0.2.2: icmp_seq=3 ttl=64 time=0.005 ms
+64 bytes from 192.0.2.2: icmp_seq=4 ttl=64 time=0.005 ms
+
+--- 192.0.2.2 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3000ms
+rtt min/avg/max/mdev = 0.005/0.006/0.009/0.001 ms

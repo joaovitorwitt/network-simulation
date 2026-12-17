@@ -6,7 +6,7 @@
 //     ping-bad-ip-checksum.pcap   the same, with the first IPv4 header checksum broken
 //     ping-bad-icmp-checksum.pcap the same, with the first ICMP checksum broken
 //     bridge-a.pcap, -b, -c       hosts A, B and C on a switch, A pings B 4 times:
-//                                 what each host's cable carried
+//                                 what each host's interface saw
 //
 // The broken files prove that the tshark check notices a bad checksum: their
 // tests expect exactly one problem frame.
@@ -106,7 +106,7 @@ std::vector<PcapRecord> ping_capture() {
 
 // A ping from A to B with A, B and C (ids 1 to 3) on links 1 to 3 to the
 // ports of a switch, as tools/capture/bridge.sh does with a Linux bridge: what
-// each host's cable carried. Empty if the simulation refuses it.
+// each host's interface saw. Empty if the simulation refuses it.
 std::vector<std::vector<PcapRecord>> bridge_captures() {
     netsim::NetworkConfig config;
     config.devices.push_back(host(1, "a", MacA, IpA));
@@ -135,11 +135,13 @@ std::vector<std::vector<PcapRecord>> bridge_captures() {
     if (!sim) {
         return {};
     }
+    // Taken on each host's interface (capture_interface), as tcpdump on the
+    // host does: received frames carry their arrival time.
     const std::span<const netsim::Transmission> record = netsim::transmissions(*sim);
     std::vector<std::vector<PcapRecord>> captures;
     captures.reserve(Ports);
     for (std::uint32_t port = 0; port < Ports; ++port) {
-        captures.push_back(netsim::capture_link(record, netsim::LinkId{port + 1}));
+        captures.push_back(netsim::capture_interface(record, config, DeviceId{port + 1}, 0));
     }
     return captures;
 }

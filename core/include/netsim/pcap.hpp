@@ -100,8 +100,35 @@ struct PcapCapture {
 
 // The frames that crossed every link, in order of start time, as a capture
 // taken on all interfaces at once. A frame that crosses two links (through a
-// switch, later) appears twice, once per link.
+// switch) appears twice, once per link: capture_interface() shows each frame
+// once, as tcpdump -i does.
 [[nodiscard]] std::vector<PcapRecord> capture_all_links(std::span<const Transmission> record);
+
+// The frames one interface saw, as `tcpdump -i eth0` run on that device shows
+// them: every delivered frame it sent or received on its cable, in time order.
+//
+// Where a capture is taken sets its clock. A frame the interface sent is
+// stamped with its start time, when its first bit left; a frame it received
+// with its arrival time, when its last bit came in (that is when a network
+// card hands a frame to the system, and when tcpdump sees it). So the same
+// frame has different times in the captures of its two ends: the difference
+// is the transmission time plus the propagation delay.
+//
+//     PC-A eth0 --- port1 SW-1 port3 --- eth0 PC-C
+//
+//     capture_interface(record, config, PC-A, 0)   A's ARP request at 0 (sent)
+//     capture_interface(record, config, PC-C, 0)   the same request, flooded by
+//                                                  the switch, at its arrival on C
+//
+// A frame still in flight is included with its arrival time, which may be
+// later than the simulation's current time: a caller exporting a run that is
+// still going should leave out the records after current_time(). Empty when
+// the device or interface does not exist or has no cable. Frames that start
+// or arrive at the same instant keep the order of the record.
+[[nodiscard]] std::vector<PcapRecord> capture_interface(std::span<const Transmission> record,
+                                                        const NetworkConfig& config,
+                                                        DeviceId device,
+                                                        std::uint32_t interface_index);
 
 // A little-endian, nanosecond pcap file with link type Ethernet, holding the
 // records in the order given. Every record must have a time no later than
