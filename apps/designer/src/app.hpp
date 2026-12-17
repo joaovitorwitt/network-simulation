@@ -21,6 +21,7 @@
 #include "document_file.hpp"
 #include "file_menu.hpp"
 #include "frames_panel.hpp"
+#include "live_tables.hpp"
 #include "properties.hpp"
 #include "run_panel.hpp"
 #include "run_session.hpp"
@@ -60,6 +61,9 @@ struct App {
     RunPanelState run_panel{};
     // The Frames panel's list and the frame being inspected.
     FramesPanelState frames{};
+    // What the Properties panel's live tables remember: recent changes, each
+    // switch's decisions.
+    LiveTables live_tables{};
     // Measures the real time between drawn frames, which the run turns into
     // simulated time.
     engine::core::Stopwatch frame_clock = engine::core::stopwatch_start();

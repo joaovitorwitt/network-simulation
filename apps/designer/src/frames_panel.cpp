@@ -97,15 +97,21 @@ void set_link_filter(FramesPanelState& panel, std::optional<LinkId> link) {
     panel.rows_seen = 0;
 }
 
-void select_frame(FramesPanelState& panel, std::span<const Transmission> record, std::size_t index,
-                  CanvasState& canvas) {
-    const Transmission& transmission = record[index];
+// Selects a frame in the list and dissects it.
+void choose_frame(FramesPanelState& panel, std::span<const Transmission> record,
+                  std::size_t index) {
     if (panel.selected_frame != index) {
         panel.selected_frame = index;
-        panel.dissection = dissect_frame(transmission.frame);
+        panel.dissection = dissect_frame(record[index].frame);
         panel.selected_node.reset();
         panel.reveal_node = false;
     }
+}
+
+void select_frame(FramesPanelState& panel, std::span<const Transmission> record, std::size_t index,
+                  CanvasState& canvas) {
+    choose_frame(panel, record, index);
+    const Transmission& transmission = record[index];
     // Point at it in the diagram: its cable, or the device that could not
     // send it.
     canvas.selection = transmission.link.has_value() ? link_item(*transmission.link)
@@ -166,11 +172,28 @@ void draw_frame_list(const design::Document& doc, const RunSession& run, FramesP
     // older rows is not interrupted.
     const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
 
+    // The row to scroll to, once, when another panel asked for a frame. The
+    // rows are indices in the record, in ascending order.
+    std::optional<int> target;
+    if (panel.scroll_to_selected && panel.selected_frame.has_value()) {
+        const std::size_t wanted = panel.selected_frame.value_or(0);
+        const auto found = std::ranges::lower_bound(panel.rows, wanted);
+        if ((found != panel.rows.end()) && (*found == wanted)) {
+            target = static_cast<int>(found - panel.rows.begin());
+        }
+    }
+    panel.scroll_to_selected = false;
+
     // The clipper hands out only the rows that are visible, so a run with a
     // million frames costs no more to show than one with ten: only those
     // rows are dissected.
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(panel.rows.size()));
+    if (target.has_value()) {
+        // Hand out the target row too, even if it is out of sight, so it can
+        // be scrolled to.
+        clipper.IncludeItemByIndex(target.value_or(0));
+    }
     while (clipper.Step()) {
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
             const std::size_t index = panel.rows[static_cast<std::size_t>(row)];
@@ -200,9 +223,12 @@ void draw_frame_list(const design::Document& doc, const RunSession& run, FramesP
             ImGui::TextUnformatted(summary.info.c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(outcome_text(transmission, now));
+            if (target == row) {
+                ImGui::SetScrollHereY(0.5f);
+            }
         }
     }
-    if ((panel.rows.size() > panel.rows_seen) && at_end) {
+    if ((panel.rows.size() > panel.rows_seen) && at_end && !target.has_value()) {
         ImGui::SetScrollHereY(1.0f);
     }
     panel.rows_seen = panel.rows.size();
@@ -452,7 +478,21 @@ void draw_frames_panel(const char* title, const design::Document& doc,
         // A new run starts with an empty list and nothing selected.
         panel = FramesPanelState{};
     } else {
-        update_rows(panel, transmissions(run->simulation));
+        const std::span<const Transmission> record = transmissions(run->simulation);
+        update_rows(panel, record);
+        if (panel.show_frame.has_value()) {
+            const std::size_t index = panel.show_frame.value_or(0);
+            panel.show_frame.reset();
+            if (index < record.size()) {
+                if (!shown(panel, record[index])) {
+                    // Hidden by the link filter: show every frame again.
+                    set_link_filter(panel, std::nullopt);
+                    update_rows(panel, record);
+                }
+                choose_frame(panel, record, index);
+                panel.scroll_to_selected = true;
+            }
+        }
     }
     if (!ImGui::Begin(title)) {
         ImGui::End();

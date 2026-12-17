@@ -17,6 +17,7 @@
 #include "canvas_panel.hpp"
 #include "file_menu.hpp"
 #include "frames_panel.hpp"
+#include "live_tables.hpp"
 #include "properties.hpp"
 #include "properties_panel.hpp"
 #include "run_panel.hpp"
@@ -40,24 +41,29 @@ constexpr engine::math::Vec4 BackgroundColor{0.10f, 0.10f, 0.12f, 1.0f};
 // Errors in the status bar.
 constexpr ImVec4 ErrorTextColor{1.0f, 0.45f, 0.40f, 1.0f};
 
-// Share of the dock space each side panel takes when the layout is built.
-constexpr float PropertiesWidthRatio = 0.28f;
-constexpr float FramesHeightRatio = 0.52f;
-constexpr float PingWidthRatio = 0.30f;      // of the bottom strip
-constexpr float ProblemsHeightRatio = 0.30f; // of the right column
+// Share of the dock space each panel takes when the layout is built.
+constexpr float RightColumnWidthRatio = 0.34f; // wide enough for a MAC table (#72)
+constexpr float FramesHeightRatio = 0.48f;     // of the left column
+constexpr float PingHeightRatio = 0.30f;       // of the right column
+constexpr float ProblemsHeightRatio = 0.22f;   // of what Ping leaves
 
 // Splits the dock space into five areas and puts one panel in each:
 //
-//     +-----------------------+------------+
-//     |                       | Properties |
-//     |        Diagram        +------------+
-//     |                       |  Problems  |
-//     +-----------------------+---+--------+
-//     |  Frames (list, fields, bytes) | Ping |
-//     +-------------------------------+------+
+//     +-------------------------------+------------+
+//     |                               | Properties |
+//     |            Diagram            |            |
+//     |                               |            |
+//     +-------------------------------+            |
+//     |                               +------------+
+//     | Frames (list, fields, bytes)  |  Problems  |
+//     |                               +------------+
+//     |                               |    Ping    |
+//     +-------------------------------+------------+
 //
-// The bottom strip spans the whole width: the Frames panel needs it for the
-// field tree and the byte view side by side.
+// The right column takes the whole height: during a run, Properties lists a
+// switch's MAC table and its decisions, or a host's ARP cache (#72). The
+// Frames panel keeps about the width it had (the field tree and the byte
+// view side by side).
 //
 // It only says where panels go; ImGui places them when they are created later
 // in the same frame.
@@ -70,13 +76,12 @@ void build_default_layout(ImGuiID dockspace_id, const ImGuiViewport& viewport) {
     // Each split cuts a node in two: the returned id is the new part on the
     // given side, and the last argument receives what remains.
     ImGuiID center = dockspace_id;
-    ImGuiID bottom =
+    ImGuiID properties = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, RightColumnWidthRatio,
+                                                     nullptr, &center);
+    const ImGuiID bottom =
         ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, FramesHeightRatio, nullptr, &center);
-    const ImGuiID right =
-        ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, PropertiesWidthRatio, nullptr, &center);
-    const ImGuiID ping =
-        ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, PingWidthRatio, nullptr, &bottom);
-    ImGuiID properties = right;
+    const ImGuiID ping = ImGui::DockBuilderSplitNode(properties, ImGuiDir_Down, PingHeightRatio,
+                                                     nullptr, &properties);
     const ImGuiID problems = ImGui::DockBuilderSplitNode(properties, ImGuiDir_Down,
                                                          ProblemsHeightRatio, nullptr, &properties);
 
@@ -136,6 +141,8 @@ void update_simulation(App& app) {
     // spent editing before it.
     const engine::core::Nanoseconds elapsed = engine::core::stopwatch_lap(app.frame_clock);
     if (!app.run) {
+        // A new run starts with empty tables.
+        app.live_tables = LiveTables{};
         return;
     }
     const RealNanoseconds real = (elapsed > 0) ? static_cast<RealNanoseconds>(elapsed) : 0;
@@ -146,6 +153,7 @@ void update_simulation(App& app) {
             .is_error = true,
         };
     }
+    update_live_tables(app.live_tables, app.run->simulation, real);
 }
 
 void draw_interface(App& app) {
@@ -175,9 +183,13 @@ void draw_interface(App& app) {
 
     // After the Diagram panel, which may have changed the document this frame.
     refresh_problems(app.problems, app.document.network);
-    const RunSession* run = app.run ? &*app.run : nullptr;
+    const RunView view{
+        .run = app.run ? &*app.run : nullptr,
+        .tables = &app.live_tables,
+        .frames = &app.frames,
+    };
     draw_properties_panel(PropertiesPanel, app.document, app.canvas.selection, app.properties,
-                          app.problems, run, app.status);
+                          app.problems, view, app.status);
     draw_problems_panel(ProblemsPanel, app.document, app.problems, app.canvas);
     draw_frames_panel(FramesPanel, app.document, app.run, app.frames, app.canvas,
                       engine::debug_ui::monospace_font(*app.ui));
