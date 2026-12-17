@@ -130,6 +130,13 @@ UpdateOutcome update_run(RunSession& run, RealNanoseconds real_elapsed) {
     const SimTime target = current_time(run.simulation) + advance;
     const AdvanceResult result = advance_until(run.simulation, target, EventBudgetPerFrame);
     skip_finished(run);
+    const std::uint64_t recorded = transmissions(run.simulation).size();
+    if (recorded >= run.record_limit) {
+        run.paused = true;
+        run.remainder = 0;
+        run.record_limit = recorded + RecordLimitStep;
+        return UpdateOutcome::RecordLimit;
+    }
     if (result == AdvanceResult::BudgetExceeded) {
         run.paused = true;
         run.remainder = 0;

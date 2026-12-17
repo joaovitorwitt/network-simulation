@@ -42,6 +42,14 @@ constexpr float SwitchPortRowHeight = 10.0f; // the height of a slot
 constexpr float FrameWidth = 22.0f;
 constexpr float FrameHeight = 14.0f;
 
+// The bar that shows how full a queue is (#73), beside its cable near the
+// sending end: QueueBarDistance along the cable from the sender's edge, and
+// QueueBarSide to one side of it.
+constexpr float QueueBarWidth = 30.0f;
+constexpr float QueueBarHeight = 6.0f;
+constexpr float QueueBarDistance = 30.0f;
+constexpr float QueueBarSide = 14.0f;
+
 // The zoom range: from a quarter of the normal size to four times it.
 constexpr float MinZoom = 0.25f;
 constexpr float MaxZoom = 4.0f;
@@ -102,6 +110,15 @@ struct Item {
 [[nodiscard]] engine::math::Vec2 port_label_position(engine::math::Vec2 center,
                                                      engine::math::Vec2 size,
                                                      engine::math::Vec2 toward, float distance);
+
+// The center of the bar of the queue at the sending end of a cable: the
+// sender's box is centered on `center` (of `size`), the cable goes `toward`
+// the other end. QueueBarDistance along the cable from where it leaves the
+// box, then QueueBarSide to the left of the way the frames go (on screen, with
+// y down): so the bars of the two directions of a cable sit on opposite sides
+// of it, like the lanes of a road. The cable_exit when there is no direction.
+[[nodiscard]] engine::math::Vec2
+queue_bar_center(engine::math::Vec2 center, engine::math::Vec2 size, engine::math::Vec2 toward);
 
 // One port of a switch as drawn: a slot in the row along the box's bottom.
 struct PortSlot {

@@ -229,6 +229,33 @@ TEST_CASE("a port's name sits on its cable, just outside the switch", "[designer
     CHECK(designer::port_label_position(center, size, center, 10.0f) == center);
 }
 
+TEST_CASE("a queue's bar sits beside its cable, near the sending end", "[designer][canvas]") {
+    const Vec2 pc1{0.0f, 0.0f};
+    const Vec2 pc2{300.0f, 0.0f};
+    const Vec2 size{designer::HostWidth, designer::HostHeight};
+    const auto along =
+        static_cast<double>((designer::HostWidth / 2.0f) + designer::QueueBarDistance);
+    const auto side = static_cast<double>(designer::QueueBarSide);
+
+    // PC-1 sends to the right: its queue's bar is above the cable (to the
+    // left of the frames' way, on a screen with y down) ...
+    const Vec2 right = designer::queue_bar_center(pc1, size, pc2);
+    CHECK_THAT(right.x, WithinAbs(along, 1e-4));
+    CHECK_THAT(right.y, WithinAbs(-side, 1e-4));
+    // ... and PC-2's, sending to the left, is below it, near PC-2.
+    const Vec2 left = designer::queue_bar_center(pc2, size, pc1);
+    CHECK_THAT(left.x, WithinAbs(300.0 - along, 1e-4));
+    CHECK_THAT(left.y, WithinAbs(side, 1e-4));
+    // Going down the screen, the left of the way is the screen's right (+x).
+    const Vec2 down = designer::queue_bar_center(pc1, size, {0.0f, 300.0f});
+    CHECK_THAT(down.x, WithinAbs(side, 1e-4));
+    CHECK_THAT(down.y, WithinAbs(static_cast<double>((designer::HostHeight / 2.0f) +
+                                                     designer::QueueBarDistance),
+                                 1e-4));
+    // No direction: where the cable leaves the box, here the center.
+    CHECK(designer::queue_bar_center(pc1, size, pc1) == pc1);
+}
+
 TEST_CASE("a switch's ports are a row of slots along its bottom", "[designer][canvas]") {
     const Vec2 center{0.0f, 0.0f};
     const float row = designer::SwitchWidth - (2.0f * designer::SwitchPortMargin);
