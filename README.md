@@ -85,7 +85,8 @@ rtt min/avg/max/mdev = 0.002/0.002/0.004/0.001 ms
 
 - `run <design.json>` loads a design saved by the editor (format: [docs/design-format.md](docs/design-format.md)) and runs it from time zero.
 - `--ping <from> <address>` pings from the device named `<from>` and runs until the ping finishes; `--count <n>` sends `<n>` requests (default 4).
-- `--pcap <file>` writes every frame to a pcap file that Wireshark opens.
+- `--pcap <file>` writes the frames to a pcap file that Wireshark opens.
+- `--capture <device>:<interface>` (for example `--capture PC-C:eth0`) lists and writes only what that interface saw, as `tcpdump -i` does: each frame once, sent frames at the time they started, received ones at the time they arrived. Without it the frames are those of every cable, so a frame that crosses a switch appears once per cable.
 - One line per frame (number, simulated time in seconds, source, destination, protocol, length, info, as tshark prints them), then the results in the style of Linux `ping`.
 - Exit status: `0` when every request got its reply, `1` when some did not, `2` for wrong arguments or a file that cannot be used. Errors go to standard error.
 

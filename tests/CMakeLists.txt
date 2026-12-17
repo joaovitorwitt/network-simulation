@@ -20,6 +20,7 @@ include(Catch)
 add_executable(netsim_tests
     core/arp_test.cpp
     core/bytes_test.cpp
+    core/capture_interface_test.cpp
     core/checksum_test.cpp
     core/dissect_test.cpp
     core/ethernet_test.cpp
@@ -206,6 +207,36 @@ if(TARGET netsim_cli)
         netsim_add_tshark_test(NAME cli_switch_ping CAPTURE "${NETSIM_CLI_DIR}/switch-ping.pcap"
                                FRAMES 21 FIXTURE cli_switch_capture)
     endif()
+    # The same run captured on one interface, as tcpdump -i does: C's eth0 saw
+    # only the ARP request the switch flooded, stamped when it arrived; A's
+    # eth0 saw the whole ping once.
+    netsim_add_cli_test(NAME golden_capture_c
+        ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--ping|PC-A|192.0.2.2|--capture|PC-C:eth0|--pcap|${NETSIM_CLI_DIR}/capture-c.pcap"
+        EXIT 0
+        STDOUT "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-capture-c.txt"
+        PCAP "${NETSIM_CLI_DIR}/capture-c.pcap"
+        PCAP_EXPECTED "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-capture-c.pcap")
+    set_tests_properties(cli_golden_capture_c PROPERTIES FIXTURES_SETUP cli_capture_c)
+    netsim_add_cli_test(NAME golden_capture_a
+        ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--ping|PC-A|192.0.2.2|--capture|PC-A:eth0|--pcap|${NETSIM_CLI_DIR}/capture-a.pcap"
+        EXIT 0
+        STDOUT "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-capture-a.txt"
+        PCAP "${NETSIM_CLI_DIR}/capture-a.pcap"
+        PCAP_EXPECTED "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/three-hosts-switch-capture-a.pcap")
+    set_tests_properties(cli_golden_capture_a PROPERTIES FIXTURES_SETUP cli_capture_a)
+    if(COMMAND netsim_add_tshark_test)
+        netsim_add_tshark_test(NAME cli_capture_c CAPTURE "${NETSIM_CLI_DIR}/capture-c.pcap"
+                               FRAMES 1 FIXTURE cli_capture_c)
+        netsim_add_tshark_test(NAME cli_capture_a CAPTURE "${NETSIM_CLI_DIR}/capture-a.pcap"
+                               FRAMES 10 FIXTURE cli_capture_a)
+    endif()
+    # A name the design does not have: exit 2, and the message lists the names.
+    netsim_add_cli_test(NAME exit_unknown_capture_device
+        ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--capture|PC-D:eth0"
+        EXIT 2 STDERR_REGEX "no device is named .PC-D.; the devices are PC-A, PC-B, PC-C and SW-1")
+    netsim_add_cli_test(NAME exit_unknown_capture_interface
+        ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--capture|SW-1:eth0"
+        EXIT 2 STDERR_REGEX "has no interface .eth0.; it has port1, port2, port3, port4, port5, port6, port7 and port8")
 
     # The three exit codes. 1: nobody has 192.168.1.30, so ARP gets no answer.
     netsim_add_cli_test(NAME exit_no_reply

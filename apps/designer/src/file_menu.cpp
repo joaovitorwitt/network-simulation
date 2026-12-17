@@ -42,6 +42,7 @@ constexpr engine::u32 ExportRequest = 3;
 // ImGui identifies popups by their title.
 constexpr const char* QuestionPopup = "Unsaved changes";
 constexpr const char* ErrorPopup = "Error";
+constexpr const char* InterfacePopup = "Export capture";
 
 // What a Save As dialog proposes for a design that has no file yet, and the
 // Export dialog for a capture.
@@ -166,10 +167,33 @@ void export_capture(App& app, std::optional<LinkId> link) {
     if (app.file_menu.dialog_open || !app.run.has_value()) {
         return;
     }
+    app.file_menu.export_interface.reset();
     app.file_menu.export_link = link;
     app.file_menu.dialog_open = true;
     engine::platform::show_save_file_dialog(*app.platform, app.window, CaptureFilters,
                                             DefaultCaptureName, ExportRequest);
+}
+
+// The Export dialog for one interface; it proposes "PC-A-eth0.pcap".
+void export_interface_capture(App& app, LinkEndpoint end) {
+    if (app.file_menu.dialog_open || !app.run.has_value()) {
+        return;
+    }
+    app.file_menu.export_interface = end;
+    app.file_menu.export_link.reset();
+    app.file_menu.dialog_open = true;
+    const std::string name = interface_capture_name(app.document, end);
+    engine::platform::show_save_file_dialog(*app.platform, app.window, CaptureFilters, name,
+                                            ExportRequest);
+}
+
+// File > Export capture, one interface: first ask which one.
+void choose_capture_interface(App& app) {
+    if (app.file_menu.dialog_open || !app.run.has_value()) {
+        return;
+    }
+    app.file_menu.interface_choice = default_capture_interface(app.document, app.canvas.selection);
+    app.file_menu.open_interface_choice = true;
 }
 
 void answer_question(App& app, UnsavedAnswer answer) {
@@ -220,7 +244,9 @@ void write_export(App& app, const std::string& path) {
         return;
     }
     const std::vector<std::uint8_t> bytes =
-        capture_file(transmissions(app.run->simulation), app.file_menu.export_link);
+        app.file_menu.export_interface.has_value()
+            ? interface_capture_file(app.run->simulation, *app.file_menu.export_interface)
+            : capture_file(transmissions(app.run->simulation), app.file_menu.export_link);
     const Result<void> written = write_capture(path, bytes);
     if (!written) {
         show_error(app, written.error().message);
@@ -331,6 +357,67 @@ void draw_error(App& app) {
     ImGui::EndPopup();
 }
 
+// "Capture on which interface?", with the interfaces in a drop-down list.
+void draw_interface_choice(App& app) {
+    FileMenuState& menu = app.file_menu;
+    if (menu.open_interface_choice) {
+        ImGui::OpenPopup(InterfacePopup);
+        menu.open_interface_choice = false;
+    }
+    center_next_popup();
+    if (!ImGui::BeginPopupModal(InterfacePopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    ImGui::TextUnformatted("Capture on which interface?");
+    ImGui::TextUnformatted("Each frame once, at the time this interface saw it (tcpdump -i).");
+    ImGui::Spacing();
+
+    const std::string preview = menu.interface_choice.has_value()
+                                    ? interface_label(app.document, *menu.interface_choice)
+                                    : std::string{"(the design has no interfaces)"};
+    constexpr float ComboWidthInFonts = 16.0f;
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * ComboWidthInFonts);
+    if (ImGui::BeginCombo("Interface", preview.c_str())) {
+        for (const LinkEndpoint end : capture_interfaces(app.document)) {
+            const bool chosen = menu.interface_choice == end;
+            // The label alone could repeat (two devices with one name): ## adds
+            // a hidden part that keeps ImGui's ids apart.
+            const std::string id = interface_label(app.document, end) + "##" +
+                                   std::to_string(end.device.value) + "." +
+                                   std::to_string(end.interface_index);
+            if (ImGui::Selectable(id.c_str(), chosen)) {
+                menu.interface_choice = end;
+            }
+            if (chosen) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::Spacing();
+
+    std::optional<LinkEndpoint> chosen;
+    bool close = false;
+    ImGui::BeginDisabled(!menu.interface_choice.has_value());
+    if (ImGui::Button("Export...")) {
+        chosen = menu.interface_choice;
+        close = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        close = true;
+    }
+    if (close) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+    // After EndPopup, as in draw_question(): the file dialog comes next.
+    if (chosen.has_value()) {
+        export_interface_capture(app, *chosen);
+    }
+}
+
 void handle_shortcuts(App& app) {
     // RouteGlobal: they work whichever panel has focus, but not under a modal
     // window (the question, the error).
@@ -388,6 +475,10 @@ void draw_file_menu_items(App& app) {
                         running && link_selected)) {
         export_capture(app, app.canvas.selection.link);
     }
+    // With a switch, the one to open in Wireshark: each frame once.
+    if (ImGui::MenuItem("Export capture, one interface...", nullptr, false, running)) {
+        choose_capture_interface(app);
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Exit", "Alt+F4")) {
         request(app, FileAction::Exit);
@@ -407,6 +498,7 @@ void update_file_commands(App& app) {
     }
     handle_shortcuts(app);
     draw_question(app);
+    draw_interface_choice(app);
     draw_error(app);
     update_window_title(app);
 }

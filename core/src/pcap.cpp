@@ -121,6 +121,42 @@ std::vector<PcapRecord> capture_all_links(std::span<const Transmission> record) 
     return collect(record, std::nullopt);
 }
 
+std::vector<PcapRecord> capture_interface(std::span<const Transmission> record,
+                                          const NetworkConfig& config, DeviceId device,
+                                          std::uint32_t interface_index) {
+    const LinkEndpoint here{device, interface_index};
+    // The cable on this interface, and which way along it is "sent by us".
+    // Validation allows at most one cable per interface.
+    std::optional<LinkId> link;
+    Direction sent = Direction::AToB;
+    for (const LinkConfig& candidate : config.links) {
+        if (candidate.a == here || candidate.b == here) {
+            link = candidate.id;
+            sent = candidate.a == here ? Direction::AToB : Direction::BToA;
+            break;
+        }
+    }
+    std::vector<PcapRecord> records;
+    if (!link.has_value()) {
+        return records;
+    }
+    for (const Transmission& transmission : record) {
+        if (transmission.outcome != TransmissionOutcome::Delivered || transmission.link != link ||
+            !transmission.arrival_time.has_value()) {
+            continue;
+        }
+        PcapRecord captured = record_of(transmission);
+        if (transmission.direction != sent) {
+            captured.time = *transmission.arrival_time; // received: seen when it ends
+        }
+        records.push_back(std::move(captured));
+    }
+    // Sent and received frames interleave by their own clocks: a reply can
+    // start before a long frame we receive has arrived. Stable, as above.
+    std::ranges::stable_sort(records, {}, &PcapRecord::time);
+    return records;
+}
+
 std::vector<std::uint8_t> write_pcap(std::span<const PcapRecord> records) {
     std::size_t size = PcapFileHeaderSize;
     for (const PcapRecord& record : records) {

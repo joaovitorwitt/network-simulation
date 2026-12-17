@@ -84,6 +84,20 @@ TEST_CASE("each run option is read", "[cli][arguments]") {
         REQUIRE(parsed);
         CHECK(parsed.value().run.pcap_path == "out.pcap");
     }
+    SECTION("--capture") {
+        const netsim::Result<Arguments> parsed =
+            parse({"run", "lab.json", "--capture", "PC-A:eth0"});
+        REQUIRE(parsed);
+        const netsim::cli::CaptureRequest expected{"PC-A", "eth0"};
+        CHECK(parsed.value().run.capture == expected);
+    }
+    SECTION("--capture splits at the last ':'") {
+        const netsim::Result<Arguments> parsed =
+            parse({"run", "lab.json", "--capture", "lab:A:port1"});
+        REQUIRE(parsed);
+        const netsim::cli::CaptureRequest expected{"lab:A", "port1"};
+        CHECK(parsed.value().run.capture == expected);
+    }
     SECTION("options may come before the design file, in any order") {
         const std::vector<std::string_view> args{
             "run", "--pcap", "out.pcap", "--count", "2", "--ping", "PC-1", "10.0.0.1", "lab.json",
@@ -114,6 +128,19 @@ TEST_CASE("an option without its value is refused", "[cli][arguments]") {
           "--ping needs an IPv4 address after the device name");
     CHECK(error_of({"run", "lab.json", "--ping", "PC-1", "192.168.1.20", "--count"}) ==
           "--count needs a number");
+    CHECK(error_of({"run", "lab.json", "--capture"}) ==
+          "--capture needs <device>:<interface>, such as PC-A:eth0");
+}
+
+TEST_CASE("a capture needs a device and an interface", "[cli][arguments]") {
+    for (const std::string_view text : {"PC-A", ":eth0", "PC-A:", ":"}) {
+        INFO("capture: " << text);
+        const std::string message = error_of({"run", "lab.json", "--capture", text});
+        CHECK(message == "--capture needs <device>:<interface>, such as PC-A:eth0, not \"" +
+                             std::string{text} + "\"");
+    }
+    CHECK(error_of({"run", "lab.json", "--capture", "A:eth0", "--capture", "B:eth0"}) ==
+          "--capture is given twice");
 }
 
 TEST_CASE("the count must be from 1 to 65535", "[cli][arguments]") {
@@ -137,7 +164,8 @@ TEST_CASE("run refuses what makes no sense", "[cli][arguments]") {
 
 TEST_CASE("the help names every option", "[cli][arguments]") {
     const std::string_view help = netsim::cli::help_text();
-    for (const std::string_view option : {"run", "--ping", "--count", "--pcap", "--version"}) {
+    for (const std::string_view option :
+         {"run", "--ping", "--count", "--pcap", "--capture", "--version"}) {
         INFO("option: " << option);
         CHECK(help.find(option) != std::string_view::npos);
     }

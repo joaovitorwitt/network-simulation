@@ -48,6 +48,21 @@ Result<std::uint32_t> read_count(std::string_view text) {
     return static_cast<std::uint32_t>(value);
 }
 
+// "PC-A:eth0". Split at the last ':', since interface names have none.
+Result<CaptureRequest> read_capture(std::string_view text) {
+    const std::size_t colon = text.rfind(':');
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 == text.size()) {
+        const std::string message =
+            "--capture needs <device>:<interface>, such as PC-A:eth0, not \"" + std::string{text} +
+            "\"";
+        return Error{message};
+    }
+    CaptureRequest capture;
+    capture.device = std::string{text.substr(0, colon)};
+    capture.interface_name = std::string{text.substr(colon + 1)};
+    return capture;
+}
+
 Error given_twice(std::string_view option) {
     const std::string message = std::string{option} + " is given twice";
     return Error{message};
@@ -112,6 +127,21 @@ Result<Arguments> parse_run(std::span<const std::string_view> args) {
             }
             run.pcap_path = std::string{path.value()};
             i += 2;
+        } else if (arg == "--capture") {
+            if (run.capture.has_value()) {
+                return given_twice(arg);
+            }
+            const Result<std::string_view> text =
+                option_value(args, i + 1, arg, "<device>:<interface>, such as PC-A:eth0");
+            if (!text) {
+                return text.error();
+            }
+            const Result<CaptureRequest> capture = read_capture(text.value());
+            if (!capture) {
+                return capture.error();
+            }
+            run.capture = capture.value();
+            i += 2;
         } else if (is_option(arg)) {
             const std::string message = "unknown option " + std::string{arg};
             return Error{message};
@@ -166,6 +196,7 @@ Result<Arguments> parse_arguments(std::span<const std::string_view> args) {
 std::string_view help_text() {
     return "Usage:\n"
            "  netsim run <design.json> [--ping <from> <address>] [--count <n>] [--pcap <file>]\n"
+           "                           [--capture <device>:<interface>]\n"
            "  netsim --help\n"
            "  netsim --version\n"
            "\n"
@@ -175,10 +206,15 @@ std::string_view help_text() {
            "  --ping <from> <address>  ping <address> from the device named <from>, and run\n"
            "                           until the ping finishes\n"
            "  --count <n>              send <n> echo requests, from 1 to 65535 (default 4)\n"
-           "  --pcap <file>            write every frame to <file>, for Wireshark\n"
+           "  --pcap <file>            write the frames to <file>, for Wireshark\n"
+           "  --capture <device>:<interface>\n"
+           "                           list and write only what one interface saw, as\n"
+           "                           tcpdump -i does: --capture PC-A:eth0\n"
            "\n"
            "Prints one line per frame (number, time in seconds, source, destination,\n"
            "protocol, length, info), then the ping results in the style of Linux ping.\n"
+           "Without --capture the frames are those of every cable, so once a design has a\n"
+           "switch, a frame that crosses it is listed once per cable.\n"
            "\n"
            "Exit status: 0 when every echo request got its reply, 1 when some did not,\n"
            "2 for wrong arguments or a file that cannot be used.\n";

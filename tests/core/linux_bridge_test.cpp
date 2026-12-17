@@ -104,9 +104,12 @@ Result<netsim::Simulation> simulated_bridge() {
     return created;
 }
 
-// What crossed host `index`'s cable (0 is A) in the simulation.
+// What host `index` (0 is A) saw on its interface in the simulation, as
+// tcpdump on that host's veth did: sent frames at their start, received ones at
+// their arrival.
 std::vector<PcapRecord> simulated_cable(const netsim::Simulation& sim, std::uint32_t index) {
-    return netsim::capture_link(netsim::transmissions(sim), LinkId{index + 1});
+    return netsim::capture_interface(netsim::transmissions(sim), sim.config, DeviceId{index + 1},
+                                     0);
 }
 
 std::string read_settings() {

@@ -8,6 +8,7 @@
 #include <netsim/network_config.hpp>
 #include <netsim/pcap.hpp>
 #include <netsim/result.hpp>
+#include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 
 #include <cstddef>
@@ -17,6 +18,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "canvas_view.hpp"
 
 namespace netsim::designer {
 
@@ -147,6 +150,80 @@ std::vector<std::uint8_t> capture_file(std::span<const Transmission> record,
     const std::vector<PcapRecord> records =
         link.has_value() ? capture_link(record, *link) : capture_all_links(record);
     return write_pcap(records);
+}
+
+std::vector<std::uint8_t> interface_capture_file(const Simulation& sim, LinkEndpoint end) {
+    std::vector<PcapRecord> records =
+        capture_interface(transmissions(sim), sim.config, end.device, end.interface_index);
+    // A frame still on its way has not been seen yet: it would show up in the
+    // file with a time the run has not reached.
+    const SimTime now = current_time(sim);
+    std::erase_if(records, [now](const PcapRecord& record) { return record.time > now; });
+    return write_pcap(records);
+}
+
+std::vector<LinkEndpoint> capture_interfaces(const design::Document& doc) {
+    std::vector<LinkEndpoint> ends;
+    for (const DeviceConfig& device : doc.network.devices) {
+        for (std::uint32_t i = 0; i < device.interfaces.size(); ++i) {
+            ends.push_back(LinkEndpoint{device.id, i});
+        }
+    }
+    return ends;
+}
+
+std::string interface_label(const design::Document& doc, LinkEndpoint end) {
+    const DeviceConfig* device = design::find_device(doc, end.device);
+    if (device == nullptr || end.interface_index >= device->interfaces.size()) {
+        return "?";
+    }
+    std::string label = device->name + " " + device->interfaces[end.interface_index].name;
+    if (design::link_at(doc, end.device, end.interface_index) == nullptr) {
+        label += " (no cable)";
+    }
+    return label;
+}
+
+std::string interface_capture_name(const design::Document& doc, LinkEndpoint end) {
+    const DeviceConfig* device = design::find_device(doc, end.device);
+    if (device == nullptr || end.interface_index >= device->interfaces.size()) {
+        return std::string{"capture"} + std::string{CaptureExtension};
+    }
+    std::string name = device->name + "-" + device->interfaces[end.interface_index].name;
+    constexpr std::string_view Refused = "/\\:*?\"<>| ";
+    for (char& c : name) {
+        if (Refused.find(c) != std::string_view::npos) {
+            c = '-';
+        }
+    }
+    return name + std::string{CaptureExtension};
+}
+
+std::optional<LinkEndpoint> default_capture_interface(const design::Document& doc,
+                                                      const Item& selection) {
+    if (selection.kind == ItemKind::Link) {
+        const LinkConfig* link = design::find_link(doc, selection.link);
+        if (link != nullptr) {
+            return link->a;
+        }
+    }
+    if (selection.kind == ItemKind::Device) {
+        const DeviceConfig* device = design::find_device(doc, selection.device);
+        if (device != nullptr && !device->interfaces.empty()) {
+            // A switch's first port may have no cable: take the first that has.
+            for (std::uint32_t i = 0; i < device->interfaces.size(); ++i) {
+                if (design::link_at(doc, device->id, i) != nullptr) {
+                    return LinkEndpoint{device->id, i};
+                }
+            }
+            return LinkEndpoint{device->id, 0};
+        }
+    }
+    const std::vector<LinkEndpoint> ends = capture_interfaces(doc);
+    if (ends.empty()) {
+        return std::nullopt;
+    }
+    return ends.front();
 }
 
 Result<void> write_capture(std::string_view path, std::span<const std::uint8_t> bytes) {
