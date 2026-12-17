@@ -89,9 +89,9 @@ constexpr ImVec4 QueueFillColor{0.95f, 0.75f, 0.30f, 1.0f};
 constexpr ImVec4 QueueFullColor{1.00f, 0.38f, 0.32f, 1.0f};
 constexpr ImVec4 QueueBorderColor{0.80f, 0.82f, 0.86f, 1.0f};
 constexpr ImVec4 DroppedColor{1.00f, 0.30f, 0.28f, 1.0f};
-constexpr float QueueFontSize = 11.0f;
-constexpr float DropMarkSize = 8.0f; // the side of the cross, in world units
-constexpr float DropMarkGap = 4.0f;  // between the bar and the cross
+constexpr float QueueFontSize = 12.0f;
+constexpr float DropMarkSize = 10.0f; // the side of the cross, in world units
+constexpr float DropMarkGap = 4.0f;   // between the bar and the cross
 
 ImU32 to_u32(const ImVec4& color) {
     return ImGui::ColorConvertFloat4ToU32(color);
@@ -130,9 +130,15 @@ void set_error(StatusMessage& status, std::string text) {
 
 // --- Toolbar -----------------------------------------------------------------
 
-// A small colored square followed by a word, for the run's legend.
+// A small colored square followed by a word, for the run's legend, on the
+// same line as what came before it unless it does not fit there.
 void legend_entry(const ImVec4& color, const char* text) {
     const float side = ImGui::GetTextLineHeight() * 0.8f;
+    const float width = side + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(text).x;
+    ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x < width) {
+        ImGui::NewLine();
+    }
     const ImVec2 corner = ImGui::GetCursorScreenPos();
     const float top = corner.y + ((ImGui::GetTextLineHeight() - side) / 2.0f);
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2{corner.x, top},
@@ -171,23 +177,18 @@ void draw_toolbar(CanvasState& state, bool editing) {
     ImGui::TextDisabled("|  Zoom %ld%%", std::lround(state.camera.zoom * 100.0f));
     if (!editing) {
         ImGui::SameLine();
-        ImGui::TextColored(RunNoticeColor, "|  Run mode: editing is off. Stop the run to edit.");
-        // What the colors of the frames on the cables mean.
-        ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
+        ImGui::TextColored(RunNoticeColor, "|  Run mode: stop the run to edit.");
+        // What the colors on the cables mean. Each entry goes to the next
+        // line when the panel is too narrow for it.
         legend_entry(FrameColor, "frame");
-        ImGui::SameLine();
         legend_entry(FloodedFrameColor, "flooded");
         ImGui::SetItemTooltip("A switch flooded it: the destination was broadcast, multicast or\n"
                               "not in its table, so it sent a copy out of every other port.\n"
                               "Hover a frame on a cable to see why it is there.");
-        ImGui::SameLine();
         legend_entry(QueueFillColor, "queue");
         ImGui::SetItemTooltip("Frames waiting for the sender to be free, beside the cable near\n"
                               "the end that sends them: waiting / room. Red when full: the\n"
                               "next frame that finds the sender busy is dropped.");
-        ImGui::SameLine();
         legend_entry(DroppedColor, "dropped");
         ImGui::SetItemTooltip("A queue was full and dropped a frame (packet loss).\n"
                               "Select the cable to see how many each end dropped.");

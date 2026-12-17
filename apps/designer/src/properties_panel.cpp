@@ -525,7 +525,8 @@ void draw_link(design::Document& doc, const LinkConfig& link, PropertiesState& s
     } else {
         value_row("Speed", speed_text(link.speed));
         value_row("Delay", format_duration(link.propagation_delay));
-        value_row("Queue", std::to_string(link.queue_capacity) + " frames");
+        value_row("Queue", std::to_string(link.queue_capacity) +
+                               ((link.queue_capacity == 1) ? " frame" : " frames"));
     }
     draw_item_problems(problems, item);
     if (run != nullptr) {
