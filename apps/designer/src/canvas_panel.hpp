@@ -2,7 +2,8 @@
 
 // The Diagram panel: draws the design and turns mouse and keyboard input into
 // document operations (#15). The geometry it relies on is in canvas_view.hpp.
-// During a run (#17) it only selects, pans and zooms, and shows the frames.
+// During a run (#17) it only selects, pans and zooms, and shows the frames;
+// hovering a frame says why it is there (#71).
 //
 // Mouse and keys:
 //
@@ -11,7 +12,10 @@
 //     left click (Select tool)       select a device or a link; drag a device
 //                                    to move it
 //     left click (Host tool)         add a host
-//     left click (Cable tool)        first device, then second: connect them
+//     left click (Switch tool)       add a switch
+//     left click (Cable tool)        first device, then second: connect them;
+//                                    on a device with several free
+//                                    interfaces (a switch), a menu asks which
 //     Delete                         remove the selection
 //     Escape                         cancel a cable, then go back to Select
 
@@ -24,6 +28,7 @@
 #include <optional>
 #include <string>
 
+#include "cable_tool.hpp"
 #include "canvas_view.hpp"
 #include "run_session.hpp"
 
@@ -32,6 +37,7 @@ namespace netsim::designer {
 enum class Tool : std::uint8_t {
     Select,
     Host,
+    Switch,
     Cable,
 };
 
@@ -61,9 +67,12 @@ struct CanvasState {
     // started, so the device does not jump to center itself on the mouse.
     engine::math::Vec2 drag_offset{0.0f, 0.0f};
 
-    // With the Cable tool, the first device clicked; empty before the first
-    // click and after the second.
-    std::optional<DeviceId> cable_start;
+    // With the Cable tool, the cable being made (cable_tool.hpp): empty before
+    // the first click and after the second.
+    CableDraft cable;
+    // Set when click_device opened a port menu: the next draw opens the popup
+    // (ImGui opens popups by name, from the window that draws them).
+    bool open_port_menu = false;
 
     // Set when a design is opened: the next frame moves the camera to show
     // it (camera_centered), once the canvas's size is known.

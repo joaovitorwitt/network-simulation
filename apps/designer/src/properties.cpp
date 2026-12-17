@@ -82,6 +82,20 @@ Result<std::uint32_t> parse_queue_capacity(std::string_view text) {
     return static_cast<std::uint32_t>(*value);
 }
 
+// A switch's port count: a whole number. Whether it is in range, and whether
+// the ports that would go are free, is for set_port_count to say.
+Result<std::uint32_t> parse_port_count(std::string_view text) {
+    std::string_view rest = text;
+    const std::optional<std::uint64_t> value = read_number(rest);
+    if (!value.has_value() || !rest.empty() || *value > std::numeric_limits<std::uint32_t>::max()) {
+        std::string message = "invalid port count \"";
+        message += text;
+        message += "\": type a whole number of ports, such as 8";
+        return Error{std::move(message)};
+    }
+    return static_cast<std::uint32_t>(*value);
+}
+
 Result<void> apply_device_field(design::Document& doc, DeviceId device, Field field,
                                 std::string_view text) {
     switch (field) {
@@ -108,6 +122,13 @@ Result<void> apply_device_field(design::Document& doc, DeviceId device, Field fi
                 return address.error();
             }
             return design::set_default_gateway(doc, device, address.value());
+        }
+        case Field::PortCount: {
+            const Result<std::uint32_t> count = parse_port_count(trim(text));
+            if (!count) {
+                return count.error();
+            }
+            return design::set_port_count(doc, device, count.value());
         }
         case Field::Delay:
         case Field::QueueCapacity:
@@ -136,6 +157,7 @@ Result<void> apply_link_field(design::Document& doc, LinkId link, Field field,
         case Field::Name:
         case Field::Address:
         case Field::Gateway:
+        case Field::PortCount:
             break;
     }
     return Error{"this setting belongs to a device, not to a link"};
@@ -156,6 +178,8 @@ std::string device_field_text(const DeviceConfig& device, Field field) {
         case Field::Gateway:
             return device.default_gateway.has_value() ? to_string(*device.default_gateway)
                                                       : std::string{};
+        case Field::PortCount:
+            return std::to_string(device.interfaces.size());
         case Field::Delay:
         case Field::QueueCapacity:
             break;
@@ -172,6 +196,7 @@ std::string link_field_text(const LinkConfig& link, Field field) {
         case Field::Name:
         case Field::Address:
         case Field::Gateway:
+        case Field::PortCount:
             break;
     }
     return {};

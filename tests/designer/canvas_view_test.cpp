@@ -10,6 +10,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <array>
+#include <cstddef>
+#include <optional>
 
 #include "canvas_view.hpp"
 
@@ -148,25 +150,120 @@ TEST_CASE("an empty document hits nothing", "[designer][canvas]") {
 TEST_CASE("a frame travels the cable between the hosts' edges", "[designer][canvas]") {
     const Vec2 from{0.0f, 0.0f};
     const Vec2 to{200.0f, 0.0f};
+    const Vec2 host{designer::HostWidth, designer::HostHeight};
     const float half_width = designer::HostWidth / 2.0f;
 
-    CHECK(designer::frame_position(from, to, 0.0f) == Vec2{half_width, 0.0f});
-    CHECK(designer::frame_position(from, to, 0.5f) == Vec2{100.0f, 0.0f});
-    CHECK(designer::frame_position(from, to, 1.0f) == Vec2{200.0f - half_width, 0.0f});
+    CHECK(designer::frame_position(from, host, to, host, 0.0f) == Vec2{half_width, 0.0f});
+    CHECK(designer::frame_position(from, host, to, host, 0.5f) == Vec2{100.0f, 0.0f});
+    CHECK(designer::frame_position(from, host, to, host, 1.0f) == Vec2{200.0f - half_width, 0.0f});
     // Going the other way, it starts at the other host.
-    CHECK(designer::frame_position(to, from, 0.0f) == Vec2{200.0f - half_width, 0.0f});
+    CHECK(designer::frame_position(to, host, from, host, 0.0f) == Vec2{200.0f - half_width, 0.0f});
 
     // Vertical: the rectangle's height counts.
     const float half_height = designer::HostHeight / 2.0f;
-    CHECK(designer::frame_position(from, {0.0f, 200.0f}, 0.0f) == Vec2{0.0f, half_height});
+    CHECK(designer::frame_position(from, host, {0.0f, 200.0f}, host, 0.0f) ==
+          Vec2{0.0f, half_height});
+}
+
+TEST_CASE("a frame leaves a switch at the switch's own edge", "[designer][canvas]") {
+    const Vec2 sw{0.0f, 0.0f};
+    const Vec2 pc{400.0f, 0.0f};
+    const Vec2 host{designer::HostWidth, designer::HostHeight};
+    const Vec2 wide = designer::device_size(netsim::DeviceKind::Switch);
+
+    CHECK(designer::frame_position(sw, wide, pc, host, 0.0f) ==
+          Vec2{designer::SwitchWidth / 2.0f, 0.0f});
+    CHECK(designer::frame_position(sw, wide, pc, host, 1.0f) ==
+          Vec2{400.0f - (designer::HostWidth / 2.0f), 0.0f});
+    CHECK(designer::frame_position(pc, host, sw, wide, 1.0f) ==
+          Vec2{designer::SwitchWidth / 2.0f, 0.0f});
 }
 
 TEST_CASE("a frame between overlapping hosts stays halfway", "[designer][canvas]") {
     const Vec2 from{0.0f, 0.0f};
     const Vec2 to{10.0f, 0.0f};
-    CHECK(designer::frame_position(from, to, 0.0f) == Vec2{5.0f, 0.0f});
-    CHECK(designer::frame_position(from, to, 1.0f) == Vec2{5.0f, 0.0f});
-    CHECK(designer::frame_position(from, from, 0.3f) == from);
+    const Vec2 host{designer::HostWidth, designer::HostHeight};
+    CHECK(designer::frame_position(from, host, to, host, 0.0f) == Vec2{5.0f, 0.0f});
+    CHECK(designer::frame_position(from, host, to, host, 1.0f) == Vec2{5.0f, 0.0f});
+    CHECK(designer::frame_position(from, host, from, host, 0.3f) == from);
+}
+
+TEST_CASE("a switch is wider than a host and hit as a whole", "[designer][canvas]") {
+    design::Document doc;
+    const DeviceId sw = design::add_switch(doc, {0.0f, 0.0f});
+    const Vec2 size = designer::device_size(netsim::DeviceKind::Switch);
+    CHECK(size.x > designer::HostWidth);
+    CHECK(size.y < designer::HostHeight);
+
+    // Inside the switch but outside where a host's box would be.
+    const float beyond_host = (designer::HostWidth / 2.0f) + 20.0f;
+    CHECK(designer::hit_test(doc, {beyond_host, 0.0f}, Tolerance) == designer::device_item(sw));
+    CHECK(designer::hit_test(doc, {size.x / 2.0f, size.y / 2.0f}, Tolerance) ==
+          designer::device_item(sw));
+    CHECK(designer::hit_test(doc, {(size.x / 2.0f) + 1.0f, 0.0f}, Tolerance) == Item{});
+    // Flat: a point a host would contain is outside.
+    CHECK(designer::hit_test(doc, {0.0f, (designer::HostHeight / 2.0f) - 1.0f}, Tolerance) ==
+          Item{});
+}
+
+TEST_CASE("a cable leaves a box where the segment crosses its edge", "[designer][canvas]") {
+    const Vec2 center{100.0f, 100.0f};
+    const Vec2 size{176.0f, 48.0f};
+
+    // Straight right, straight down, and diagonally (the top edge comes first).
+    CHECK(designer::cable_exit(center, size, {500.0f, 100.0f}) == Vec2{188.0f, 100.0f});
+    CHECK(designer::cable_exit(center, size, {100.0f, 400.0f}) == Vec2{100.0f, 124.0f});
+    CHECK(designer::cable_exit(center, size, {0.0f, 0.0f}) == Vec2{76.0f, 76.0f});
+    // No direction, or a point inside: the center.
+    CHECK(designer::cable_exit(center, size, center) == center);
+    CHECK(designer::cable_exit(center, size, {110.0f, 105.0f}) == center);
+}
+
+TEST_CASE("a port's name sits on its cable, just outside the switch", "[designer][canvas]") {
+    const Vec2 center{0.0f, 0.0f};
+    const Vec2 size{176.0f, 48.0f};
+
+    CHECK(designer::port_label_position(center, size, {0.0f, 300.0f}, 10.0f) == Vec2{0.0f, 34.0f});
+    CHECK(designer::port_label_position(center, size, {-300.0f, 0.0f}, 10.0f) ==
+          Vec2{-98.0f, 0.0f});
+    CHECK(designer::port_label_position(center, size, center, 10.0f) == center);
+}
+
+TEST_CASE("a switch's ports are a row of slots along its bottom", "[designer][canvas]") {
+    const Vec2 center{0.0f, 0.0f};
+    const float row = designer::SwitchWidth - (2.0f * designer::SwitchPortMargin);
+    const float left = -row / 2.0f;
+    const float slot_y = (designer::SwitchHeight / 2.0f) - designer::SwitchPortMargin -
+                         (designer::SwitchPortRowHeight / 2.0f);
+
+    // Eight ports: cells of 20 units, port1 on the left, port8 on the right.
+    const designer::PortSlot first = designer::switch_port_slot(center, 8, 0);
+    const designer::PortSlot last = designer::switch_port_slot(center, 8, 7);
+    CHECK(first.center == Vec2{left + 10.0f, slot_y});
+    CHECK(last.center == Vec2{-left - 10.0f, slot_y});
+    CHECK(first.size == Vec2{18.0f, designer::SwitchPortRowHeight});
+
+    // 48 ports still fit inside the box, each with a gap.
+    for (std::size_t port = 0; port < 48; ++port) {
+        const designer::PortSlot slot = designer::switch_port_slot(center, 48, port);
+        INFO("port " << port);
+        CHECK(slot.size.x > 0.0f);
+        CHECK(slot.center.x - (slot.size.x / 2.0f) >= left);
+        CHECK(slot.center.x + (slot.size.x / 2.0f) <= -left);
+    }
+}
+
+TEST_CASE("the frame under the mouse is the one drawn last", "[designer][canvas]") {
+    const std::array<Vec2, 3> centers{
+        Vec2{0.0f, 0.0f},
+        Vec2{10.0f, 0.0f},
+        Vec2{100.0f, 0.0f},
+    };
+    CHECK(designer::frame_at(centers, {5.0f, 0.0f}) == std::optional<std::size_t>{1});
+    CHECK(designer::frame_at(centers, {-8.0f, 0.0f}) == std::optional<std::size_t>{0});
+    CHECK(designer::frame_at(centers, {100.0f, designer::FrameHeight / 2.0f}) ==
+          std::optional<std::size_t>{2});
+    CHECK(designer::frame_at(centers, {50.0f, 0.0f}) == std::nullopt);
 }
 
 TEST_CASE("an opened design is centered in the view", "[designer][canvas]") {

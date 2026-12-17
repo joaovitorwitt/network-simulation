@@ -1,15 +1,18 @@
 #include <netsim/design/document.hpp>
 #include <netsim/ipv4_address.hpp>
+#include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
+#include <netsim/switch.hpp>
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -395,4 +398,82 @@ TEST_CASE("frames are numbered from 1, as in Wireshark", "[run_session]") {
     CHECK(designer::frame_number(transmission) == 1);
     transmission.number = 41;
     CHECK(designer::frame_number(transmission) == 42);
+}
+
+// --- Switches -------------------------------------------------------------------
+
+namespace {
+
+// PC-1 to PC-3 (192.0.2.1 to .3/24) on ports 1 to 3 of SW-1 (device 4).
+design::Document three_hosts_on_a_switch() {
+    design::Document doc;
+    const DeviceId pc1 = design::add_host(doc, {0.0f, 0.0f});
+    const DeviceId pc2 = design::add_host(doc, {200.0f, 0.0f});
+    const DeviceId pc3 = design::add_host(doc, {400.0f, 0.0f});
+    const DeviceId sw = design::add_switch(doc, {200.0f, 200.0f});
+    const std::array<DeviceId, 3> hosts{pc1, pc2, pc3};
+    for (std::uint32_t i = 0; i < hosts.size(); ++i) {
+        const auto last = static_cast<std::uint8_t>(i + 1);
+        const netsim::Ipv4Prefix prefix{netsim::make_ipv4_address(192, 0, 2, last), 24};
+        REQUIRE(design::set_interface_ipv4(doc, hosts.at(i), 0, prefix));
+        REQUIRE(design::connect(doc, netsim::LinkEndpoint{hosts.at(i), 0},
+                                netsim::LinkEndpoint{sw, i}));
+    }
+    return doc;
+}
+
+} // namespace
+
+TEST_CASE("frames a switch flooded are told apart from the others", "[designer][run][switch]") {
+    RunSession run = start(three_hosts_on_a_switch());
+    REQUIRE(designer::start_ping(run, DeviceId{1}, "192.0.2.2"));
+    netsim::advance_until(run.simulation, 500 * netsim::Millisecond, 100'000);
+
+    // 0 ARP request from PC-1; 1 and 2 its copies to PC-2 and PC-3; 3 the reply
+    // from PC-2; 4 its copy to PC-1; then the echo request and reply.
+    const std::span<const Transmission> record = netsim::transmissions(run.simulation);
+    REQUIRE(record.size() == 9);
+    std::vector<designer::FrameKind> kinds;
+    for (const Transmission& t : record) {
+        kinds.push_back(designer::frame_kind(run.simulation, t));
+    }
+    using enum designer::FrameKind;
+    const std::vector<designer::FrameKind> expected{
+        Sent, Flooded, Flooded, Sent, Forwarded, Sent, Forwarded, Sent, Forwarded,
+    };
+    CHECK(kinds == expected);
+
+    CHECK(designer::frame_reason(run.simulation, record[0]).empty());
+    CHECK(designer::frame_reason(run.simulation, record[2]) ==
+          "SW-1 floods every broadcast frame: sent out of port2 and port3");
+    CHECK(designer::frame_reason(run.simulation, record[4]) ==
+          "SW-1 knows 02:00:00:00:01:00 is behind port1: forwarded there only");
+}
+
+TEST_CASE("a switch's decisions in one line each", "[designer][run][switch]") {
+    const design::Document doc = three_hosts_on_a_switch();
+    netsim::SwitchDecision decision;
+    decision.device = DeviceId{4};
+    decision.in_port = 0;
+    decision.source = design::interface_mac(DeviceId{1}, 0);
+    decision.destination = design::interface_mac(DeviceId{2}, 0);
+    decision.action = netsim::SwitchAction::Flooded;
+    decision.out_ports = {1, 2, 3};
+    CHECK(designer::switch_decision_text(doc.network, decision) ==
+          "SW-1 does not know 02:00:00:00:02:00: flooded out of port2, port3 and port4");
+
+    decision.out_ports.clear();
+    CHECK(designer::switch_decision_text(doc.network, decision) ==
+          "SW-1 does not know 02:00:00:00:02:00: flooded, but no other port has a cable");
+
+    decision.action = netsim::SwitchAction::Filtered;
+    CHECK(designer::switch_decision_text(doc.network, decision) ==
+          "SW-1 knows 02:00:00:00:02:00 is behind port1, where the frame came from: filtered "
+          "(dropped)");
+
+    decision.action = netsim::SwitchAction::Flooded;
+    decision.destination = netsim::MacAddress{{0x01, 0x00, 0x5E, 0x00, 0x00, 0x01}};
+    decision.out_ports = {1};
+    CHECK(designer::switch_decision_text(doc.network, decision) ==
+          "SW-1 floods every multicast frame (01:00:5e:00:00:01): flooded out of port2");
 }

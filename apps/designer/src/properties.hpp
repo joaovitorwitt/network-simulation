@@ -45,6 +45,7 @@ enum class Field : std::uint8_t {
     Gateway,       // a device's default gateway
     Delay,         // a link's propagation delay
     QueueCapacity, // a link's queue capacity
+    PortCount,     // how many ports a switch has
 };
 
 // One field of one item: what the text being typed belongs to.

@@ -52,8 +52,8 @@ enum class CableStep : std::uint8_t {
 
 struct CableOutcome {
     CableStep step = CableStep::Waiting;
-    LinkId link{};      // when Connected
-    std::string error;  // when Failed
+    LinkId link{};     // when Connected
+    std::string error; // when Failed
 };
 
 // True while a cable is being made: an end is known or a menu is open.

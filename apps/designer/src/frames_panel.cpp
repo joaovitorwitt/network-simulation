@@ -26,6 +26,9 @@ namespace netsim::designer {
 
 namespace {
 
+// Why a switch sent the selected frame: flooded in the canvas's flood color.
+constexpr ImVec4 FloodedTextColor{1.00f, 0.62f, 0.30f, 1.0f};
+constexpr ImVec4 ReasonTextColor{0.70f, 0.76f, 0.84f, 1.0f};
 constexpr ImVec4 ErrorColor{1.0f, 0.45f, 0.40f, 1.0f};
 // The selected field's bytes, and the byte under the mouse.
 constexpr ImVec4 SelectedBytesColor{0.26f, 0.46f, 0.78f, 0.90f};
@@ -397,6 +400,13 @@ void draw_inspector(const design::Document& doc, const RunSession& run, FramesPa
     }
     const Transmission& transmission = record[*panel.selected_frame];
     ImGui::TextUnformatted(frame_heading(doc, run, transmission).c_str());
+    // For a frame a switch sent: why it went this way.
+    if (const std::string reason = frame_reason(run.simulation, transmission); !reason.empty()) {
+        ImGui::TextColored(frame_kind(run.simulation, transmission) == FrameKind::Flooded
+                               ? FloodedTextColor
+                               : ReasonTextColor,
+                           "%s", reason.c_str());
+    }
 
     // The bytes get the width of their longest line; the tree the rest.
     if (monospace != nullptr) {

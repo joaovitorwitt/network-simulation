@@ -96,7 +96,8 @@ CableOutcome click_device(design::Document& doc, CableDraft& draft, DeviceId dev
     }
     std::vector<std::uint32_t> free = free_interfaces(doc, device);
     if (free.empty()) {
-        return failed(draft, "cannot connect \"" + config->name + "\": all its interfaces are in use");
+        return failed(draft,
+                      "cannot connect \"" + config->name + "\": all its interfaces are in use");
     }
     if (free.size() == 1) {
         return use_interface(doc, draft, LinkEndpoint{device, free.front()});

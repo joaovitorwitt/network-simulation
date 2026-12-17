@@ -288,6 +288,7 @@ catch_discover_tests(design_tests)
 # testing, no window. Exists only when the editor is built.
 if(TARGET designer_logic)
     add_executable(designer_tests
+        designer/cable_tool_test.cpp
         designer/canvas_view_test.cpp
         designer/document_file_test.cpp
         designer/frame_inspector_test.cpp
