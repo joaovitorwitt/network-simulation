@@ -54,6 +54,14 @@ struct FramesPanelState {
     // Set when a byte click selects a field: the tree opens down to it and
     // scrolls to it, once.
     bool reveal_node = false;
+
+    // Set by another panel (a switch's decision, #72): select this frame (an
+    // index in the record) and scroll the list to it, once. Unlike a click in
+    // the list, it leaves the diagram's selection alone, so the panel that
+    // asked stays on screen.
+    std::optional<std::size_t> show_frame;
+    // The list scrolls to the selected frame on the next draw.
+    bool scroll_to_selected = false;
 };
 
 // Draws the Frames panel. Selecting a frame selects its link in `canvas`, so

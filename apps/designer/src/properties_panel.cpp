@@ -2,12 +2,12 @@
 
 #include <netsim/design/document.hpp>
 #include <netsim/host.hpp>
-#include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
+#include <netsim/switch.hpp>
 
 #include <imgui.h>
 
@@ -23,6 +23,8 @@
 
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
+#include "frames_panel.hpp"
+#include "live_tables.hpp"
 #include "properties.hpp"
 #include "run_session.hpp"
 #include "text_input.hpp"
@@ -37,8 +39,18 @@ constexpr ImVec4 GoodColor{0.45f, 0.85f, 0.50f, 1.0f};
 // The background of a field whose text was refused.
 constexpr ImVec4 ErrorFieldColor{0.45f, 0.12f, 0.12f, 1.0f};
 
+// A new or changed row of a live table, at full strength (it fades out).
+constexpr ImVec4 HighlightColor{0.95f, 0.80f, 0.35f, 0.40f};
+// "Flooded", in the color the diagram gives flooded frames.
+constexpr ImVec4 FloodedColor{1.00f, 0.62f, 0.30f, 1.0f};
+
 // Labels are this many font heights wide, so the fields line up.
 constexpr float LabelWidthInFonts = 5.0f;
+
+// Rows shown before a table scrolls: tall enough for a small network, short
+// enough to leave room for what comes below.
+constexpr std::size_t MaxTableRows = 8;
+constexpr std::size_t MaxDecisionRows = 6;
 
 void set_status(StatusMessage& status, std::string text) {
     status = StatusMessage{.text = std::move(text), .is_error = false};
@@ -130,45 +142,185 @@ void draw_item_problems(const ProblemList& problems, const Item& item) {
     }
 }
 
-// The host's ARP cache, as the run has it now.
-void draw_arp_cache(const RunSession& run, const DeviceConfig& device) {
-    ImGui::SeparatorText("ARP cache");
-    const std::optional<std::span<const ArpEntry>> cache = arp_cache(run.simulation, device.id);
-    if (!cache.has_value() || cache->empty()) {
-        ImGui::TextDisabled("Empty: this host has not learned any address yet.");
-        return;
-    }
+// A table of the live tables (#72): a row per entry, a scroll bar past
+// `max_rows` rows, and each column as wide as its text, with a horizontal
+// scroll bar when the panel is narrower.
+bool begin_live_table(const char* id, int columns, std::size_t rows, std::size_t max_rows) {
     // ImGui's flags are plain int enums, combined with |: that is its API.
     // NOLINTBEGIN(bugprone-signed-bitwise)
-    // Each column as wide as its text; a scroll bar when the panel is narrower.
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
-                                  ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX;
+                                  ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                                  ImGuiTableFlags_ScrollY;
     // NOLINTEND(bugprone-signed-bitwise)
-    // With ScrollX the table needs a height: the rows, the header and room for
-    // the scroll bar.
-    const auto rows = static_cast<float>(cache->size() + 1);
-    const ImVec2 size{0.0f, (rows * ImGui::GetFrameHeight()) + ImGui::GetStyle().ScrollbarSize};
-    if (!ImGui::BeginTable("arp", 4, flags, size)) {
+    // With a scroll bar the table needs a height: the rows, the header and room
+    // for the horizontal scroll bar.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float row_height = ImGui::GetTextLineHeight() + (2.0f * style.CellPadding.y);
+    const auto shown = static_cast<float>(std::min(rows, max_rows) + 1);
+    const ImVec2 size{0.0f, (shown * row_height) + style.ScrollbarSize + style.CellPadding.y};
+    if (!ImGui::BeginTable(id, columns, flags, size)) {
+        return false;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1); // the header row stays visible
+    return true;
+}
+
+// Paints the current row's background while it is highlighted (live_tables.hpp).
+void highlight_row(float strength) {
+    if (strength <= 0.0f) {
+        return;
+    }
+    const ImVec4 color{HighlightColor.x, HighlightColor.y, HighlightColor.z,
+                       HighlightColor.w * strength};
+    ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(color));
+}
+
+// Greyed text, wrapped at the panel's edge.
+void hint(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+void text_cell(const std::string& text) {
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(text.c_str());
+}
+
+// The host's ARP cache, as the run has it now (`ip neigh` on Linux).
+void draw_arp_cache(const RunSession& run, const DeviceConfig& device, const LiveTables& tables) {
+    ImGui::SeparatorText("ARP cache");
+    const std::optional<std::span<const ArpEntry>> cache = arp_cache(run.simulation, device.id);
+    const std::span<const ArpEntry> entries = cache.value_or(std::span<const ArpEntry>{});
+    if (entries.empty()) {
+        hint("Empty: no address learned yet, or every entry expired.");
+        return;
+    }
+    if (!begin_live_table("arp", 5, entries.size(), MaxTableRows)) {
         return;
     }
     ImGui::TableSetupColumn("Address");
     ImGui::TableSetupColumn("MAC address");
     ImGui::TableSetupColumn("Interface");
-    ImGui::TableSetupColumn("Confirmed (s)");
+    ImGui::TableSetupColumn("Confirmed (s ago)");
+    ImGui::TableSetupColumn("Expires in (s)");
     ImGui::TableHeadersRow();
-    for (const ArpEntry& entry : *cache) {
+    const SimTime now = current_time(run.simulation);
+    const auto marks = tables.marks.find(device.id);
+    const std::vector<RowState> states = arp_row_states(entries);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const ArpEntryRow row = arp_entry_row(device, entries[i], now);
         ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(to_string(entry.address).c_str());
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(to_string(entry.mac).c_str());
-        ImGui::TableNextColumn();
-        const bool known = entry.interface_index < device.interfaces.size();
-        ImGui::TextUnformatted(known ? device.interfaces[entry.interface_index].name.c_str() : "?");
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(format_seconds(entry.confirmed_at).c_str());
+        if (marks != tables.marks.end()) {
+            highlight_row(highlight(marks->second, states[i].key, tables.real_time));
+        }
+        text_cell(row.address);
+        text_cell(row.mac);
+        text_cell(row.interface);
+        text_cell(row.age);
+        text_cell(row.left);
     }
     ImGui::EndTable();
+}
+
+// The switch's MAC table, as the run has it now (`bridge fdb show` on Linux).
+void draw_mac_table(const RunSession& run, const DeviceConfig& device, const LiveTables& tables) {
+    ImGui::SeparatorText("MAC table");
+    const std::vector<SwitchEntry> table =
+        switch_table(run.simulation, device.id).value_or(std::vector<SwitchEntry>{});
+    if (table.empty()) {
+        hint("Empty: no frame has come in yet, or every entry expired.");
+        return;
+    }
+    if (!begin_live_table("mac", 4, table.size(), MaxTableRows)) {
+        return;
+    }
+    ImGui::TableSetupColumn("MAC address");
+    ImGui::TableSetupColumn("Port");
+    ImGui::TableSetupColumn("Seen (s ago)");
+    ImGui::TableSetupColumn("Expires in (s)");
+    ImGui::TableHeadersRow();
+    const SimTime now = current_time(run.simulation);
+    const auto marks = tables.marks.find(device.id);
+    for (const SwitchEntry& entry : table) {
+        const SwitchEntryRow row = switch_entry_row(device, entry, now);
+        ImGui::TableNextRow();
+        if (marks != tables.marks.end()) {
+            // The row's key is its MAC address (switch_row_states).
+            highlight_row(highlight(marks->second, row.mac, tables.real_time));
+        }
+        text_cell(row.mac);
+        text_cell(row.port);
+        text_cell(row.age);
+        text_cell(row.left);
+    }
+    ImGui::EndTable();
+}
+
+// What the switch did with each frame, newest first. A click selects the
+// frame in the Frames panel and keeps the decision's explanation below.
+void draw_decisions(const RunSession& run, const DeviceConfig& device, LiveTables& tables,
+                    FramesPanelState& frames) {
+    ImGui::SeparatorText("Decisions");
+    const auto found = tables.decisions.find(device.id);
+    if (found == tables.decisions.end() || found->second.empty()) {
+        hint("None yet: the switch has not handled a frame.");
+        return;
+    }
+    const std::vector<std::size_t>& mine = found->second;
+    const std::span<const SwitchDecision> decisions = switch_decisions(run.simulation);
+    if (begin_live_table("decisions", 4, mine.size(), MaxDecisionRows)) {
+        ImGui::TableSetupColumn("Time (s)");
+        ImGui::TableSetupColumn("No.");
+        ImGui::TableSetupColumn("Action");
+        ImGui::TableSetupColumn("Ports");
+        ImGui::TableHeadersRow();
+        // Only the visible rows are built, so a storm's million decisions
+        // cost no more than ten (as in the Frames panel).
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(mine.size()));
+        while (clipper.Step()) {
+            for (int shown = clipper.DisplayStart; shown < clipper.DisplayEnd; ++shown) {
+                // Newest first: the first row is the last decision.
+                const std::size_t index = mine[mine.size() - 1 - static_cast<std::size_t>(shown)];
+                const SwitchDecision& decision = decisions[index];
+                const DecisionRow row = decision_row(run.simulation.config, decision);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushID(static_cast<int>(index));
+                if (ImGui::Selectable(row.time.c_str(), tables.selected_decision == index,
+                                      ImGuiSelectableFlags_SpanAllColumns)) {
+                    tables.selected_decision = index;
+                    frames.show_frame = static_cast<std::size_t>(decision.transmission);
+                }
+                ImGui::PopID();
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", row.explanation.c_str());
+                }
+                text_cell(row.frame);
+                ImGui::TableNextColumn();
+                if (decision.action == SwitchAction::Flooded) {
+                    ImGui::TextColored(FloodedColor, "%s", row.action.c_str());
+                } else {
+                    ImGui::TextUnformatted(row.action.c_str());
+                }
+                text_cell(row.ports);
+            }
+        }
+        ImGui::EndTable();
+    }
+    // The clicked decision, in words: why the frame went where it went, and
+    // what the switch learned from it.
+    const std::size_t selected = tables.selected_decision.value_or(decisions.size());
+    if (selected < decisions.size() && decisions[selected].device == device.id) {
+        const DecisionRow row = decision_row(run.simulation.config, decisions[selected]);
+        ImGui::TextWrapped("Frame %s: %s.", row.frame.c_str(), row.explanation.c_str());
+        if (!row.learning.empty()) {
+            ImGui::TextWrapped("It also %s.", row.learning.c_str());
+        }
+    } else {
+        hint("Click a decision to see its frame and why it went there.");
+    }
 }
 
 std::string end_text(const design::Document& doc, const LinkEndpoint& end) {
@@ -237,13 +389,13 @@ void draw_port_table(const design::Document& doc, const DeviceConfig& device) {
 // A switch: its name and port count, then its ports. A switch has no address
 // and no gateway: it forwards frames, it sends none of its own.
 void draw_switch(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
-                 const ProblemList& problems, const RunSession* run, StatusMessage& status) {
+                 const ProblemList& problems, const RunView& view, StatusMessage& status) {
     const Item item = device_item(device.id);
     ImGui::TextUnformatted(device.name.c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("(switch)");
     ImGui::Separator();
-    if (run == nullptr) {
+    if (view.run == nullptr) {
         text_field("Name", "", FieldKey{item, Field::Name}, doc, state, status);
         text_field("Ports", "2 to 48", FieldKey{item, Field::PortCount}, doc, state, status);
     } else {
@@ -251,15 +403,22 @@ void draw_switch(design::Document& doc, const DeviceConfig& device, PropertiesSt
         value_row("Ports", std::to_string(device.interfaces.size()));
     }
     draw_item_problems(problems, item);
+    if ((view.run != nullptr) && (view.tables != nullptr) && (view.frames != nullptr)) {
+        // What the switch has learned and done so far: the reason to select
+        // it during a run, so it comes before the ports.
+        draw_mac_table(*view.run, device, *view.tables);
+        draw_decisions(*view.run, device, *view.tables, *view.frames);
+    }
     draw_port_table(doc, device);
 }
 
 void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
-                 const ProblemList& problems, const RunSession* run, StatusMessage& status) {
+                 const ProblemList& problems, const RunView& view, StatusMessage& status) {
     if (device.kind == DeviceKind::Switch) {
-        draw_switch(doc, device, state, problems, run, status);
+        draw_switch(doc, device, state, problems, view, status);
         return;
     }
+    const RunSession* run = view.run;
     const Item item = device_item(device.id);
     ImGui::TextUnformatted(device.name.c_str());
     ImGui::SameLine();
@@ -285,10 +444,10 @@ void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesSt
         value_row("MAC", to_string(interface.mac) + " (" + interface.name + ")");
     }
     draw_item_problems(problems, item);
-    if (run != nullptr) {
+    if ((run != nullptr) && (view.tables != nullptr)) {
         // The design cannot change during a run, so the run's copy of this
         // device is the same as the document's.
-        draw_arp_cache(*run, device);
+        draw_arp_cache(*run, device, *view.tables);
     }
 }
 
@@ -359,8 +518,9 @@ const char* item_name(const design::Document& doc, const Item& item) {
 } // namespace
 
 void draw_properties_panel(const char* title, design::Document& doc, const Item& selection,
-                           PropertiesState& state, const ProblemList& problems,
-                           const RunSession* run, StatusMessage& status) {
+                           PropertiesState& state, const ProblemList& problems, const RunView& view,
+                           StatusMessage& status) {
+    const RunSession* run = view.run;
     // Text typed for another item is dropped before anything is drawn.
     follow_selection(state, selection);
     if (run != nullptr) {
@@ -381,7 +541,7 @@ void draw_properties_panel(const char* title, design::Document& doc, const Item&
         case ItemKind::Device:
             if (const DeviceConfig* device = design::find_device(doc, selection.device)) {
                 ImGui::PushID(static_cast<int>(device->id.value));
-                draw_device(doc, *device, state, problems, run, status);
+                draw_device(doc, *device, state, problems, view, status);
                 ImGui::PopID();
             }
             break;
@@ -389,7 +549,7 @@ void draw_properties_panel(const char* title, design::Document& doc, const Item&
             if (const LinkConfig* link = design::find_link(doc, selection.link)) {
                 ImGui::PushID("link");
                 ImGui::PushID(static_cast<int>(link->id.value));
-                draw_link(doc, *link, state, problems, run, status);
+                draw_link(doc, *link, state, problems, view.run, status);
                 ImGui::PopID();
                 ImGui::PopID();
             }

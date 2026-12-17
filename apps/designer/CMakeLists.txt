@@ -9,6 +9,7 @@ add_library(designer_logic STATIC
     src/canvas_view.cpp
     src/document_file.cpp
     src/frame_inspector.cpp
+    src/live_tables.cpp
     src/properties.cpp
     src/run_session.cpp
 )
