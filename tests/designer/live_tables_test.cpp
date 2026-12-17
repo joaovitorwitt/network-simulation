@@ -98,7 +98,7 @@ TEST_CASE("time left before an entry expires", "[designer][live_tables]") {
 }
 
 TEST_CASE("ages are read on the simulated clock", "[designer][live_tables]") {
-    CHECK(designer::age_text(1 * Second, 13 * Second + 300 * Millisecond) == "12.300000000");
+    CHECK(designer::age_text(1 * Second, (13 * Second) + (300 * Millisecond)) == "12.300000000");
     CHECK(designer::age_text(5 * Second, 5 * Second) == "0.000000000");
     // Never negative.
     CHECK(designer::age_text(6 * Second, 5 * Second) == "0.000000000");
@@ -119,7 +119,7 @@ TEST_CASE("a row of a switch's MAC table", "[designer][live_tables]") {
     entry.port = 2;
     entry.last_seen = 1 * Second;
     const designer::SwitchEntryRow row =
-        designer::switch_entry_row(device(doc, Sw1), entry, 13 * Second + 300 * Millisecond);
+        designer::switch_entry_row(device(doc, Sw1), entry, (13 * Second) + (300 * Millisecond));
     CHECK(row.mac == "02:00:00:00:02:00");
     CHECK(row.port == "port3");
     CHECK(row.age == "12.300000000");
@@ -138,7 +138,7 @@ TEST_CASE("a row of a host's ARP cache", "[designer][live_tables]") {
     entry.mac = design::interface_mac(Pc2, 0);
     entry.confirmed_at = 0;
     const designer::ArpEntryRow row =
-        designer::arp_entry_row(device(doc, Pc1), entry, 1 * Second + 500 * Millisecond);
+        designer::arp_entry_row(device(doc, Pc1), entry, (1 * Second) + (500 * Millisecond));
     CHECK(row.address == "192.0.2.2");
     CHECK(row.mac == "02:00:00:00:02:00");
     CHECK(row.interface == "eth0");
@@ -195,9 +195,12 @@ TEST_CASE("a row for each kind of decision", "[designer][live_tables]") {
     SECTION("dropped") {
         decision.out_ports.clear();
         decision.learning = SwitchLearning::None;
-        for (const SwitchAction action :
-             {SwitchAction::DroppedInvalidSource, SwitchAction::DroppedReserved,
-              SwitchAction::DroppedMalformed}) {
+        constexpr std::array<SwitchAction, 3> Drops{
+            SwitchAction::DroppedInvalidSource,
+            SwitchAction::DroppedReserved,
+            SwitchAction::DroppedMalformed,
+        };
+        for (const SwitchAction action : Drops) {
             decision.action = action;
             const designer::DecisionRow row = designer::decision_row(doc.network, decision);
             CHECK(row.action == "Dropped");

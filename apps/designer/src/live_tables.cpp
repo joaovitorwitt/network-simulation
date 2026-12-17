@@ -43,7 +43,7 @@ std::string port_name(const DeviceConfig* device, std::uint32_t port) {
     return "port " + std::to_string(port + 1);
 }
 
-std::string action_word(SwitchAction action) {
+std::string_view action_word(SwitchAction action) {
     switch (action) {
         case SwitchAction::Forwarded:
             return "Forwarded";
@@ -135,7 +135,7 @@ DecisionRow decision_row(const NetworkConfig& config, const SwitchDecision& deci
     row.time = format_seconds(decision.time);
     // The record counts from 0, people from 1 (frame_number).
     row.frame = std::to_string(decision.transmission + 1);
-    row.action = action_word(decision.action);
+    row.action = std::string{action_word(decision.action)};
     row.ports = ports_text(device, decision);
     row.learning = learning_text(device, decision);
     row.explanation = switch_decision_text(config, decision);
