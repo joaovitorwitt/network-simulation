@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -409,6 +410,53 @@ TEST_CASE("three hosts on a switch: the decisions explain every frame", "[switch
     };
     CHECK(decisions_of(sim) == expected);
     CHECK(transmissions(sim).size() == 9);
+}
+
+TEST_CASE("three hosts on a switch: each frame the switch sent names its decision", "[switch]") {
+    const Simulation sim = ping_a_to_b();
+    // Same record as above: hosts sent 0, 3, 5 and 7; the switch sent the rest.
+    std::vector<std::optional<std::uint64_t>> decisions;
+    for (const Transmission& t : transmissions(sim)) {
+        decisions.push_back(t.decision);
+    }
+    const std::vector<std::optional<std::uint64_t>> expected{
+        std::nullopt, 0, 0, std::nullopt, 1, std::nullopt, 2, std::nullopt, 3,
+    };
+    CHECK(decisions == expected);
+}
+
+TEST_CASE("a queued copy keeps its decision", "[switch]") {
+    // A sends two frames back to back to C, which the switch does not know yet,
+    // so it floods both. B's and C's cables are ten times slower than A's: the
+    // second copy on each of them waits in the queue for the first.
+    NetworkConfig config = three_hosts();
+    config.links[1].speed = netsim::LinkSpeed::Mbps100;
+    config.links[2].speed = netsim::LinkSpeed::Mbps100;
+    Simulation sim = start(config);
+    // Different sizes, so each copy can be matched with its original.
+    REQUIRE(schedule_command(sim, 0, test_frame(1, MacC, 46)));
+    REQUIRE(schedule_command(sim, 0, test_frame(1, MacC, 47)));
+    advance_until(sim, 1 * Second, Unlimited);
+    const std::span<const SwitchDecision> all = netsim::switch_decisions(sim);
+    REQUIRE(all.size() == 2);
+    std::size_t waited = 0;
+    std::size_t copies = 0;
+    for (const Transmission& t : transmissions(sim)) {
+        if (t.sender != SwitchId) {
+            CHECK(!t.decision.has_value());
+            continue;
+        }
+        ++copies;
+        REQUIRE(t.decision.has_value());
+        const SwitchDecision& d = all[static_cast<std::size_t>(t.decision.value_or(0))];
+        CHECK(t.frame == transmissions(sim)[static_cast<std::size_t>(d.transmission)].frame);
+        CHECK(std::ranges::find(d.out_ports, t.interface_index) != d.out_ports.end());
+        if (t.start_time > d.time) {
+            ++waited;
+        }
+    }
+    CHECK(copies == 4);
+    CHECK(waited == 2);
 }
 
 TEST_CASE("three hosts on a switch: the table holds A and B", "[switch]") {

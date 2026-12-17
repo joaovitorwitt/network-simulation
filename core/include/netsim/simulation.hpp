@@ -111,6 +111,10 @@ struct Transmission {
     std::optional<SimTime> arrival_time; // empty when dropped
     std::vector<std::uint8_t> frame;     // the buffer, from the destination address
     TransmissionOutcome outcome = TransmissionOutcome::Delivered;
+    // For a frame a switch sent: its decision in switch_decisions(), which says
+    // whether the frame was flooded or forwarded and why. Empty for frames a
+    // host sent. A switch's copies of one frame share the decision.
+    std::optional<std::uint64_t> decision;
 
     friend bool operator==(const Transmission&, const Transmission&) = default;
 };
@@ -126,6 +130,13 @@ struct SendFrameEvent {
     std::size_t device = 0; // index in config.devices
     std::uint32_t interface_index = 0;
     std::vector<std::uint8_t> frame;
+    std::optional<std::uint64_t> decision; // Transmission::decision
+};
+
+// A frame waiting in a sender's queue.
+struct QueuedFrame {
+    std::vector<std::uint8_t> frame;
+    std::optional<std::uint64_t> decision; // Transmission::decision
 };
 
 // The sender on one direction of a link has finished its frame and its
@@ -168,8 +179,8 @@ using SimEvent = std::variant<SendFrameEvent, SenderFreeEvent, ArrivalEvent, Sen
 // One direction of a link: the sending end's state.
 struct Channel {
     bool busy = false;
-    std::deque<std::vector<std::uint8_t>> waiting; // first in, first out
-    std::uint64_t dropped = 0;                     // frames that found the queue full
+    std::deque<QueuedFrame> waiting; // first in, first out
+    std::uint64_t dropped = 0;       // frames that found the queue full
 };
 
 struct LinkState {
