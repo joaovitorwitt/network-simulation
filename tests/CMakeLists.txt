@@ -292,6 +292,7 @@ if(TARGET designer_logic)
         designer/canvas_view_test.cpp
         designer/document_file_test.cpp
         designer/frame_inspector_test.cpp
+        designer/live_tables_test.cpp
         designer/properties_test.cpp
         designer/run_session_test.cpp
     )
