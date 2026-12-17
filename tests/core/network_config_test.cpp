@@ -382,3 +382,187 @@ TEST_CASE("a switch with a default gateway is an error", "[network_config]") {
     config.devices[2].default_gateway = make_ipv4_address(192, 0, 2, 254);
     require_one_device_problem(validate(config), ProblemKind::SwitchDefaultGateway, 3);
 }
+
+// --- Loops of switches -------------------------------------------------------------
+
+namespace {
+
+// A switch with four ports and MAC addresses ...:<id><port>, so no two clash.
+DeviceConfig four_port_switch(std::uint32_t id, std::string name) {
+    DeviceConfig sw;
+    sw.id = DeviceId{id};
+    sw.kind = DeviceKind::Switch;
+    sw.name = std::move(name);
+    for (std::uint32_t port = 0; port < 4; ++port) {
+        const auto mac_last_byte = static_cast<std::uint8_t>((id * 16) + port);
+        sw.interfaces.push_back(
+            {"port" + std::to_string(port + 1), doc_mac(mac_last_byte), std::nullopt});
+    }
+    return sw;
+}
+
+// Switches SW-1 to SW-n, with ids 1 to n and no cables.
+NetworkConfig switches(std::uint32_t count) {
+    NetworkConfig config;
+    for (std::uint32_t id = 1; id <= count; ++id) {
+        config.devices.push_back(four_port_switch(id, "SW-" + std::to_string(id)));
+    }
+    return config;
+}
+
+// Joins two switches with a new link, on the first free port of each (the
+// links of this test are the only ones, so a port is free when no earlier
+// link uses it).
+void join(NetworkConfig& config, std::uint32_t switch_a, std::uint32_t switch_b) {
+    const auto free_port = [&config](std::uint32_t device) {
+        std::uint32_t used = 0;
+        for (const LinkConfig& link : config.links) {
+            used += static_cast<std::uint32_t>(link.a.device == DeviceId{device});
+            used += static_cast<std::uint32_t>(link.b.device == DeviceId{device});
+        }
+        return used;
+    };
+    LinkConfig link;
+    link.id = LinkId{static_cast<std::uint32_t>(config.links.size() + 1)};
+    link.a = {DeviceId{switch_a}, free_port(switch_a)};
+    link.b = {DeviceId{switch_b}, free_port(switch_b)};
+    config.links.push_back(link);
+}
+
+std::vector<Problem> loops_of(const NetworkConfig& config) {
+    std::vector<Problem> loops;
+    for (const Problem& problem : validate(config)) {
+        if (problem.kind == ProblemKind::SwitchLoop) {
+            loops.push_back(problem);
+        }
+    }
+    return loops;
+}
+
+std::string storm_message(const std::string& names) {
+    return names + " form a loop: without STP, a broadcast frame will circle forever "
+                   "(broadcast storm)";
+}
+
+} // namespace
+
+TEST_CASE("a line of switches has no loop", "[network_config][loop]") {
+    NetworkConfig config = switches(3);
+    join(config, 1, 2);
+    join(config, 2, 3);
+    CHECK(validate(config).empty());
+}
+
+TEST_CASE("a star of switches has no loop", "[network_config][loop]") {
+    NetworkConfig config = switches(4);
+    join(config, 1, 2);
+    join(config, 1, 3);
+    join(config, 1, 4);
+    CHECK(validate(config).empty());
+}
+
+TEST_CASE("a triangle of switches is one loop, a warning on its last link",
+          "[network_config][loop]") {
+    NetworkConfig config = switches(3);
+    join(config, 1, 2);
+    join(config, 2, 3);
+    join(config, 3, 1);
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::SwitchLoop);
+    CHECK(problems[0].severity == Severity::Warning);
+    CHECK(problems[0].link == LinkId{3});
+    CHECK_FALSE(problems[0].device.has_value());
+    CHECK(problems[0].message == storm_message("SW-1, SW-2 and SW-3"));
+    CHECK_FALSE(has_errors(problems)); // running the loop is the lesson
+}
+
+TEST_CASE("a loop reads from its first switch whichever link closes it", "[network_config][loop]") {
+    NetworkConfig config = switches(4);
+    // The square SW-1, SW-2, SW-4, SW-3, built from the far side.
+    join(config, 4, 3);
+    join(config, 2, 4);
+    join(config, 3, 1);
+    join(config, 1, 2);
+    const std::vector<Problem> loops = loops_of(config);
+    REQUIRE(loops.size() == 1);
+    CHECK(loops[0].link == LinkId{4});
+    CHECK(loops[0].message == storm_message("SW-1, SW-2, SW-4 and SW-3"));
+}
+
+TEST_CASE("two switches with two cables are a loop", "[network_config][loop]") {
+    NetworkConfig config = switches(2);
+    join(config, 1, 2);
+    join(config, 2, 1);
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].kind == ProblemKind::SwitchLoop);
+    CHECK(problems[0].link == LinkId{2});
+    CHECK(problems[0].message == storm_message("SW-1 and SW-2"));
+}
+
+TEST_CASE("two separate loops give two warnings", "[network_config][loop]") {
+    NetworkConfig config = switches(5);
+    join(config, 1, 2); // link 1
+    join(config, 1, 2); // link 2: the first loop
+    join(config, 3, 4); // link 3
+    join(config, 4, 5); // link 4
+    join(config, 5, 3); // link 5: the second loop
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].link == LinkId{2});
+    CHECK(problems[0].message == storm_message("SW-1 and SW-2"));
+    CHECK(problems[1].link == LinkId{5});
+    CHECK(problems[1].message == storm_message("SW-3, SW-4 and SW-5"));
+}
+
+TEST_CASE("four switches all joined are three independent loops", "[network_config][loop]") {
+    NetworkConfig config = switches(4);
+    join(config, 1, 2); // links 1 to 3 join the groups
+    join(config, 1, 3);
+    join(config, 1, 4);
+    join(config, 2, 3); // each later link closes a triangle through SW-1
+    join(config, 2, 4);
+    join(config, 3, 4);
+    const std::vector<Problem> loops = loops_of(config);
+    REQUIRE(loops.size() == 3);
+    CHECK(loops[0].message == storm_message("SW-1, SW-2 and SW-3"));
+    CHECK(loops[1].message == storm_message("SW-1, SW-2 and SW-4"));
+    CHECK(loops[2].message == storm_message("SW-1, SW-3 and SW-4"));
+}
+
+TEST_CASE("a host with two cables does not close a loop", "[network_config][loop]") {
+    NetworkConfig config = switches(2);
+    DeviceConfig pc = host(3, "pc", 0x01);
+    pc.interfaces.push_back({"eth1", doc_mac(0x02), std::nullopt});
+    config.devices.push_back(pc);
+    join(config, 1, 2);
+    LinkConfig to_sw1 = cable(2, 3, 1);
+    to_sw1.b.interface_index = 1;
+    LinkConfig to_sw2 = cable(3, 3, 2);
+    to_sw2.a.interface_index = 1;
+    to_sw2.b.interface_index = 1;
+    config.links.push_back(to_sw1);
+    config.links.push_back(to_sw2);
+    // A host does not pass frames on from one card to the other.
+    CHECK(validate(config).empty());
+}
+
+TEST_CASE("a link with an error closes no loop", "[network_config][loop]") {
+    NetworkConfig config = switches(2);
+    join(config, 1, 2);
+    join(config, 1, 2);
+    config.links[1].a.interface_index = 0; // already used by link 1
+    require_one_link_problem(validate(config), ProblemKind::InterfaceAlreadyLinked, 2);
+}
+
+TEST_CASE("loop warnings come after every other problem", "[network_config][loop]") {
+    NetworkConfig config = switches(2);
+    join(config, 1, 2);
+    join(config, 1, 2);
+    config.links.push_back(cable(3, 1, 9)); // no device 9
+    const std::vector<Problem> problems = validate(config);
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].kind == ProblemKind::MissingDevice);
+    CHECK(problems[1].kind == ProblemKind::SwitchLoop);
+}
