@@ -32,6 +32,8 @@
 #include <string_view>
 #include <vector>
 
+#include "canvas_view.hpp"
+
 namespace netsim::designer {
 
 inline constexpr std::string_view DesignExtension = ".json";
@@ -105,6 +107,35 @@ enum class NextStep : std::uint8_t {
 // when link is empty (pcap.hpp).
 [[nodiscard]] std::vector<std::uint8_t> capture_file(std::span<const Transmission> record,
                                                      std::optional<LinkId> link);
+
+// --- Capture on one interface (#70) -------------------------------------------
+//
+// With a switch, "every link" lists a frame once per cable it crosses. A
+// capture on one interface shows each frame once, at the times that interface
+// saw it, as tcpdump -i on that device would (capture_interface() in pcap.hpp).
+
+// The frames the interface saw so far, as a pcap file. Frames still on their
+// way to it are left out: they have not arrived at the run's current time.
+[[nodiscard]] std::vector<std::uint8_t> interface_capture_file(const Simulation& sim,
+                                                               LinkEndpoint end);
+
+// Every interface of every device, in the order of the design: the choices
+// of File > Export capture, one interface.
+[[nodiscard]] std::vector<LinkEndpoint> capture_interfaces(const design::Document& doc);
+
+// "PC-A eth0", or "SW-1 port5 (no cable)".
+[[nodiscard]] std::string interface_label(const design::Document& doc, LinkEndpoint end);
+
+// The file name the Export dialog proposes: "PC-A-eth0.pcap". Characters that
+// some systems refuse in a file name (/ \ : * ? " < > | and spaces) become '-'.
+[[nodiscard]] std::string interface_capture_name(const design::Document& doc, LinkEndpoint end);
+
+// The interface the export proposes: the first end of the selected link; the
+// selected device's first interface with a cable (its first one if none has);
+// with nothing selected, the design's first interface. Empty when the design
+// has no interface at all.
+[[nodiscard]] std::optional<LinkEndpoint> default_capture_interface(const design::Document& doc,
+                                                                    const Item& selection);
 
 // Writes bytes to path. Errors name the file.
 [[nodiscard]] Result<void> write_capture(std::string_view path,

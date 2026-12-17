@@ -2,10 +2,12 @@
 #include <netsim/network_config.hpp>
 #include <netsim/pcap.hpp>
 #include <netsim/result.hpp>
+#include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "canvas_view.hpp"
 #include "document_file.hpp"
 #include "run_session.hpp"
 
@@ -213,6 +216,60 @@ TEST_CASE("a capture holds the frames of every link or of one", "[designer][file
     CHECK(all_read.value().records.size() == 1);
     CHECK(link1_read.value().records.size() == 1);
     CHECK(other_read.value().records.empty());
+}
+
+TEST_CASE("an interface capture holds only the frames that interface has seen",
+          "[designer][file]") {
+    std::vector<Problem> problems;
+    std::optional<designer::RunSession> started = designer::start_run(two_hosts(), problems);
+    REQUIRE(started.has_value());
+    designer::RunSession run = std::move(started).value_or(designer::RunSession{});
+    REQUIRE(designer::send_test_frame(run, DeviceId{1}, DeviceId{2}));
+    REQUIRE(designer::step_run(run)); // the frame starts: PC-1 has sent it
+
+    const auto records_seen_by = [&run](std::uint32_t device) {
+        const std::vector<std::uint8_t> bytes =
+            designer::interface_capture_file(run.simulation, {DeviceId{device}, 0});
+        const Result<netsim::PcapCapture> read = netsim::read_pcap(bytes);
+        return read ? read.value().records.size() : std::size_t{99};
+    };
+    CHECK(records_seen_by(1) == 1);
+    CHECK(records_seen_by(2) == 0); // still on the cable
+
+    netsim::advance_until(run.simulation, netsim::Second, 1'000);
+    CHECK(records_seen_by(1) == 1);
+    CHECK(records_seen_by(2) == 1);
+}
+
+TEST_CASE("the interfaces to capture on, and the one proposed", "[designer][file]") {
+    design::Document doc = two_hosts();
+    const DeviceId sw = design::add_switch(doc, {100.0f, 100.0f});
+    const netsim::LinkEndpoint pc1_eth0{DeviceId{1}, 0};
+    const netsim::LinkEndpoint pc2_eth0{DeviceId{2}, 0};
+
+    const std::vector<netsim::LinkEndpoint> ends = designer::capture_interfaces(doc);
+    REQUIRE(ends.size() == 2 + design::SwitchDefaultPortCount);
+    CHECK(ends[0] == pc1_eth0);
+    CHECK(ends[1] == pc2_eth0);
+    CHECK(ends[2] == netsim::LinkEndpoint{sw, 0});
+
+    CHECK(designer::interface_label(doc, pc1_eth0) == "PC-1 eth0");
+    CHECK(designer::interface_label(doc, {sw, 4}) == "SW-1 port5 (no cable)");
+    CHECK(designer::interface_capture_name(doc, pc1_eth0) == "PC-1-eth0.pcap");
+    REQUIRE(design::rename_device(doc, DeviceId{2}, "lab A/B"));
+    CHECK(designer::interface_capture_name(doc, pc2_eth0) == "lab-A-B-eth0.pcap");
+
+    using designer::default_capture_interface;
+    CHECK(default_capture_interface(doc, designer::Item{}) == pc1_eth0);
+    CHECK(default_capture_interface(doc, designer::link_item(LinkId{1})) == pc1_eth0);
+    CHECK(default_capture_interface(doc, designer::device_item(DeviceId{2})) == pc2_eth0);
+    // A switch: its first port with a cable, or its first port.
+    CHECK(default_capture_interface(doc, designer::device_item(sw)) == netsim::LinkEndpoint{sw, 0});
+    const DeviceId pc3 = design::add_host(doc, {300.0f, 100.0f});
+    REQUIRE(design::connect(doc, netsim::LinkEndpoint{pc3, 0}, netsim::LinkEndpoint{sw, 2}));
+    CHECK(default_capture_interface(doc, designer::device_item(sw)) == netsim::LinkEndpoint{sw, 2});
+
+    CHECK(!default_capture_interface(design::Document{}, designer::Item{}).has_value());
 }
 
 TEST_CASE("a capture is written to a file", "[designer][file]") {

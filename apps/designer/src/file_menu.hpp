@@ -30,8 +30,14 @@ struct FileMenuState {
     bool open_question = false;
     // An operating system dialog is showing: file commands wait for it.
     bool dialog_open = false;
-    // What the Export dialog that is open will write: one link, or every link.
+    // What the Export dialog that is open will write: one interface, one link,
+    // or every link (both empty).
+    std::optional<LinkEndpoint> export_interface;
     std::optional<LinkId> export_link;
+    // The "which interface?" window of Export capture, one interface: open it
+    // this frame, and the interface it shows as chosen.
+    bool open_interface_choice = false;
+    std::optional<LinkEndpoint> interface_choice;
     // A failed open, save or export, shown in a window until closed.
     std::string error;
     bool open_error = false;
