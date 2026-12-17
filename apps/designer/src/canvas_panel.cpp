@@ -167,7 +167,10 @@ void draw_toolbar(CanvasState& state, bool editing) {
         ImGui::SameLine();
         legend_entry(FrameColor, "frame");
         ImGui::SameLine();
-        legend_entry(FloodedFrameColor, "flooded by a switch");
+        legend_entry(FloodedFrameColor, "flooded");
+        ImGui::SetItemTooltip("A switch flooded it: the destination was broadcast, multicast or\n"
+                              "not in its table, so it sent a copy out of every other port.\n"
+                              "Hover a frame on a cable to see why it is there.");
     }
 }
 
