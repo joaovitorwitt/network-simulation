@@ -31,6 +31,9 @@ struct Context {
     // A layer was cut short or its lengths do not add up: the summary says
     // "[Malformed Packet]", as Wireshark's does.
     bool malformed = false;
+    // Dissecting the packet an ICMP error quotes: it is usually cut short on
+    // purpose, which is not a problem, and its summary is not the frame's.
+    bool quoted = false;
     FrameSummary summary;
 };
 
@@ -111,22 +114,46 @@ std::string_view ip_protocol_name(std::uint8_t protocol) {
 }
 
 std::string_view icmp_type_name(std::uint8_t type) {
-    constexpr std::uint8_t DestinationUnreachable = 3;
     constexpr std::uint8_t Redirect = 5;
-    constexpr std::uint8_t TimeExceeded = 11;
     switch (type) {
         case IcmpTypeEchoReply:
             return "Echo (ping) reply";
-        case DestinationUnreachable:
+        case IcmpTypeDestinationUnreachable:
             return "Destination unreachable";
         case Redirect:
             return "Redirect";
         case IcmpTypeEchoRequest:
             return "Echo (ping) request";
-        case TimeExceeded:
+        case IcmpTypeTimeExceeded:
             return "Time-to-live exceeded";
         default:
             return "Unknown";
+    }
+}
+
+// The codes of the two error messages, named as Wireshark names them.
+std::string_view icmp_code_name(std::uint8_t type, std::uint8_t code) {
+    if (type == IcmpTypeTimeExceeded) {
+        switch (code) {
+            case IcmpCodeTtlExceeded:
+                return "Time to live exceeded in transit";
+            case 1:
+                return "Fragment reassembly time exceeded";
+            default:
+                return "Unknown code";
+        }
+    }
+    switch (code) {
+        case IcmpCodeNetworkUnreachable:
+            return "Network unreachable";
+        case IcmpCodeHostUnreachable:
+            return "Host unreachable";
+        case IcmpCodeProtocolUnreachable:
+            return "Protocol unreachable";
+        case IcmpCodePortUnreachable:
+            return "Port unreachable";
+        default:
+            return "Unknown code";
     }
 }
 
@@ -271,6 +298,23 @@ void add_data(Nodes& out, std::uint32_t depth, Bytes frame, std::size_t from, st
 
 // --- ICMP (RFC 792) ----------------------------------------------------------
 
+std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start, std::size_t end);
+
+// The packet an error quotes, as Wireshark shows it: an IPv4 layer and its
+// payload nested under the ICMP layer, one level deeper. Its summary is not
+// the frame's, and a quote cut short is no problem.
+void dissect_quoted_packet(const Context& context, Nodes& out, std::size_t start, std::size_t end) {
+    Context quoted;
+    quoted.frame = context.frame;
+    quoted.quoted = true;
+    Nodes nodes;
+    dissect_ipv4(quoted, nodes, start, end);
+    for (DissectionNode& node : nodes) {
+        ++node.depth;
+        out.push_back(std::move(node));
+    }
+}
+
 // The message is [start, end). complete: all of it was received, so its
 // checksum can be verified.
 void dissect_icmp(Context& context, Nodes& out, std::size_t start, std::size_t end,
@@ -290,7 +334,16 @@ void dissect_icmp(Context& context, Nodes& out, std::size_t start, std::size_t e
     if (!fits(context, out, 1, "Code", start + 1, 1, end)) {
         return;
     }
-    add(out, 1, "Code", std::to_string(frame[start + 1]), start + 1, 1);
+    const std::uint8_t code = frame[start + 1];
+    const bool is_error = type == IcmpTypeDestinationUnreachable || type == IcmpTypeTimeExceeded;
+    if (is_error) {
+        const std::string code_name{icmp_code_name(type, code)};
+        add(out, 1, "Code", std::to_string(code) + " (" + code_name + ")", start + 1, 1);
+        // "Time-to-live exceeded (Time to live exceeded in transit)"
+        context.summary.info = name + " (" + code_name + ")";
+    } else {
+        add(out, 1, "Code", std::to_string(code), start + 1, 1);
+    }
 
     if (!fits(context, out, 1, "Checksum", start + 2, 2, end)) {
         return;
@@ -299,6 +352,20 @@ void dissect_icmp(Context& context, Nodes& out, std::size_t start, std::size_t e
     ChecksumCheck checksum = check_checksum(u16_at(frame, start + 2), message, 2);
     add(out, 1, "Checksum", std::move(checksum.value), start + 2, 2).problem =
         std::move(checksum.problem);
+
+    if (is_error) {
+        if (!fits(context, out, 1, "Unused", start + 4, 4, end)) {
+            return;
+        }
+        add(out, 1, "Unused", hex(u32_at(frame, start + 4), 8), start + 4, 4);
+        // An error inside a quote would quote further: shown as bytes.
+        if (context.quoted) {
+            add_data(out, 1, frame, start + IcmpHeaderSize, end);
+        } else if (start + IcmpHeaderSize < end) {
+            dissect_quoted_packet(context, out, start + IcmpHeaderSize, end);
+        }
+        return;
+    }
 
     if (type != IcmpTypeEchoRequest && type != IcmpTypeEchoReply) {
         if (!fits(context, out, 1, "Rest of header", start + 4, 4, end)) {
@@ -336,10 +403,10 @@ void dissect_icmp(Context& context, Nodes& out, std::size_t start, std::size_t e
 
 // --- IPv4 (RFC 791, section 3.1) ----------------------------------------------
 
-// Returns where the packet ends in the frame: the bytes after it are padding.
-std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
+// The packet starts at `start`; the bytes received end at `end`. Returns where
+// the packet ends in the frame: the bytes after it are padding.
+std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start, std::size_t end) {
     const Bytes frame = context.frame;
-    const std::size_t end = frame.size();
     context.summary.protocol = "IPv4";
     context.summary.info.clear();
     const std::size_t layer = out.size();
@@ -400,7 +467,7 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
         if (words >= Ipv4MinHeaderLength && total_length < header_bytes) {
             node.problem =
                 "less than the header length (" + std::to_string(header_bytes) + " bytes)";
-        } else if (total_length > received) {
+        } else if (total_length > received && !context.quoted) {
             node.problem = "more than the " + std::to_string(received) + " bytes received";
             context.malformed = true;
         }
@@ -533,7 +600,9 @@ std::size_t dissect_ipv4(Context& context, Nodes& out, std::size_t start) {
         return packet_end;
     }
     if (protocol == Ipv4ProtocolIcmp) {
-        dissect_icmp(context, out, payload_start, packet_end, ttl, total_length <= received);
+        // Wireshark does not check the checksum of the ICMP inside a quote.
+        const bool complete = total_length <= received && !context.quoted;
+        dissect_icmp(context, out, payload_start, packet_end, ttl, complete);
         return packet_end;
     }
     add_data(out, 0, frame, payload_start, packet_end);
@@ -703,7 +772,7 @@ Nodes dissect_ethernet(Context& context) {
     if (type == EtherTypeArp) {
         payload_end = dissect_arp(context, payload, EthernetHeaderSize);
     } else if (type == EtherTypeIpv4) {
-        payload_end = dissect_ipv4(context, payload, EthernetHeaderSize);
+        payload_end = dissect_ipv4(context, payload, EthernetHeaderSize, end);
     } else {
         add_data(payload, 0, frame, EthernetHeaderSize, end);
     }

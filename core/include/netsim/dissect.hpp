@@ -27,7 +27,10 @@
 // a child of "Ethernet II", even though its bytes come after the ARP packet.
 //
 // Layers understood: Ethernet II, ARP for Ethernet and IPv4, IPv4, ICMP (echo
-// in full, the common header for other types). Anything else is "Data".
+// and the errors destination unreachable and time exceeded in full, the
+// common header for other types). Anything else is "Data". The packet an
+// ICMP error quotes is dissected too, nested one level under the ICMP layer
+// as in Wireshark, and its cut-off end is not a problem.
 //
 // dissect_frame() never fails. With a frame cut short or a field with a wrong
 // value it shows what can be read and attaches the problem to the field it is

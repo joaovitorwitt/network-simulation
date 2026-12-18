@@ -7,6 +7,8 @@
 //     ping-bad-icmp-checksum.pcap the same, with the first ICMP checksum broken
 //     bridge-a.pcap, -b, -c       hosts A, B and C on a switch, A pings B 4 times:
 //                                 what each host's interface saw
+//     icmp-errors.pcap           A, a router and B: one of each ICMP error, on A's
+//                                 interface
 //
 // The broken files prove that the tshark check notices a bad checksum: their
 // tests expect exactly one problem frame.
@@ -15,6 +17,7 @@
 // this program's job. Exit status 0 when every file was written.
 
 #include <netsim/ethernet.hpp>
+#include <netsim/ipv4.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
@@ -146,6 +149,85 @@ std::vector<std::vector<PcapRecord>> bridge_captures() {
     return captures;
 }
 
+// PC-A 192.0.2.1/24 (1) - R1 (2) - PC-B 198.51.100.1/24 (3), as in
+// tests/core/forwarding_test.cpp: A sends four packets that each bring back
+// an ICMP error, as captured on A's interface. Empty if the simulation
+// refuses something.
+//
+//     ping B with TTL 1              time exceeded, from R1
+//     ping 203.0.113.9 (no route)    network unreachable, from R1
+//     ping 198.51.100.77 (nobody)    host unreachable, from R1, 3 s later
+//     protocol 253 to B              protocol unreachable, from B
+std::vector<PcapRecord> icmp_errors_capture() {
+    constexpr MacAddress MacR1Eth0{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF0}};
+    constexpr MacAddress MacR1Eth1{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF1}};
+    constexpr Ipv4Address IpR1Eth0 = netsim::make_ipv4_address(192, 0, 2, 254);
+    constexpr Ipv4Address IpR1Eth1 = netsim::make_ipv4_address(198, 51, 100, 254);
+    constexpr Ipv4Address IpFar = netsim::make_ipv4_address(198, 51, 100, 1);
+
+    netsim::NetworkConfig config;
+    DeviceConfig a = host(1, "a", MacA, IpA);
+    a.default_gateway = IpR1Eth0;
+    DeviceConfig b = host(3, "b", MacB, IpFar);
+    b.default_gateway = IpR1Eth1;
+    DeviceConfig r1;
+    r1.id = DeviceId{2};
+    r1.kind = netsim::DeviceKind::Router;
+    r1.name = "r1";
+    r1.interfaces.push_back({"eth0", MacR1Eth0, netsim::Ipv4Prefix{IpR1Eth0, 24}});
+    r1.interfaces.push_back({"eth1", MacR1Eth1, netsim::Ipv4Prefix{IpR1Eth1, 24}});
+    config.devices.push_back(a);
+    config.devices.push_back(r1);
+    config.devices.push_back(b);
+    netsim::LinkConfig link_a;
+    link_a.id = netsim::LinkId{1};
+    link_a.a = {DeviceId{1}, 0};
+    link_a.b = {DeviceId{2}, 0};
+    config.links.push_back(link_a);
+    netsim::LinkConfig link_b;
+    link_b.id = netsim::LinkId{2};
+    link_b.a = {DeviceId{2}, 1};
+    link_b.b = {DeviceId{3}, 0};
+    config.links.push_back(link_b);
+
+    netsim::Result<netsim::Simulation> created = netsim::create_simulation(config);
+    if (!created) {
+        std::cerr << "network refused: " << created.error().message << "\n";
+        return {};
+    }
+    netsim::Simulation& sim = created.value();
+    std::vector<netsim::Command> commands;
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.count = 1;
+    ping.destination = IpFar;
+    ping.ttl = 1;
+    commands.emplace_back(ping);
+    ping.ttl = netsim::Ipv4DefaultTtl;
+    ping.destination = netsim::make_ipv4_address(203, 0, 113, 9);
+    commands.emplace_back(ping);
+    ping.destination = netsim::make_ipv4_address(198, 51, 100, 77);
+    commands.emplace_back(ping);
+    netsim::SendIpv4Packet unknown;
+    unknown.device = DeviceId{1};
+    unknown.destination = IpFar;
+    unknown.protocol = 253; // RFC 3692: for experiments
+    unknown.payload = {1, 2, 3, 4};
+    commands.emplace_back(unknown);
+    // One second apart, so the capture reads in order.
+    netsim::SimTime time = 0;
+    for (const netsim::Command& command : commands) {
+        const netsim::Result<void> scheduled = netsim::schedule_command(sim, time, command);
+        if (!scheduled) {
+            std::cerr << "command refused: " << scheduled.error().message << "\n";
+            return {};
+        }
+        time += netsim::Second;
+    }
+    netsim::advance_until(sim, 20 * netsim::Second, 1'000'000);
+    return netsim::capture_interface(netsim::transmissions(sim), config, DeviceId{1}, 0);
+}
+
 // Flips every bit of the checksum at `offset` in the first IPv4 frame.
 std::vector<PcapRecord> break_first_ipv4(std::vector<PcapRecord> records, std::size_t offset) {
     for (PcapRecord& record : records) {
@@ -188,7 +270,8 @@ int main(int argc, char** argv) {
 
     const std::vector<PcapRecord> ping = ping_capture();
     const std::vector<std::vector<PcapRecord>> bridge = bridge_captures();
-    if (ping.empty() || bridge.size() != 3) {
+    const std::vector<PcapRecord> icmp_errors = icmp_errors_capture();
+    if (ping.empty() || bridge.size() != 3 || icmp_errors.empty()) {
         return 1;
     }
     bool written = write_file(folder + "/ping.pcap", ping);
@@ -201,5 +284,6 @@ int main(int argc, char** argv) {
     written = write_file(folder + "/bridge-a.pcap", bridge[0]) && written;
     written = write_file(folder + "/bridge-b.pcap", bridge[1]) && written;
     written = write_file(folder + "/bridge-c.pcap", bridge[2]) && written;
+    written = write_file(folder + "/icmp-errors.pcap", icmp_errors) && written;
     return written ? 0 : 1;
 }

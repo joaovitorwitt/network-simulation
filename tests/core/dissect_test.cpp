@@ -434,3 +434,160 @@ TEST_CASE("every frame of a real Linux ping is dissected without problems", "[di
         CHECK(!dissection.summary.info.ends_with("[Malformed Packet]"));
     }
 }
+
+// --- ICMP errors ---------------------------------------------------------------------
+
+namespace {
+
+// An ICMP error from B back to A about `original` (an IPv4 packet), as a
+// router or B itself would send it: TOS 0xc0, TTL 64.
+std::vector<std::uint8_t> error_frame(std::uint8_t type, std::uint8_t code,
+                                      std::span<const std::uint8_t> original) {
+    netsim::IcmpError error;
+    error.type = type;
+    error.code = code;
+    error.quoted = original;
+    const std::vector<std::uint8_t> icmp = netsim::build_icmp_error(error);
+    netsim::Ipv4Header header;
+    header.dscp_ecn = 0xC0;
+    header.identification = 0x0007;
+    header.protocol = netsim::Ipv4ProtocolIcmp;
+    header.source = IpB;
+    header.destination = IpA;
+    const std::vector<std::uint8_t> packet = netsim::build_ipv4_packet(header, icmp).value();
+    return ethernet_frame(MacA, MacB, netsim::EtherTypeIpv4, packet);
+}
+
+// The IPv4 packet in an echo frame: everything after the Ethernet header.
+std::vector<std::uint8_t> packet_of(const std::vector<std::uint8_t>& frame) {
+    return {frame.begin() + static_cast<std::ptrdiff_t>(netsim::EthernetHeaderSize), frame.end()};
+}
+
+std::size_t index_of(std::span<const DissectionNode> nodes, std::uint32_t depth,
+                     std::string_view label) {
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].depth == depth && nodes[i].label == label) {
+            return i;
+        }
+    }
+    return nodes.size();
+}
+
+} // namespace
+
+TEST_CASE("a time exceeded shows the packet it quotes, nested", "[dissect][icmp]") {
+    const std::vector<std::uint8_t> request = packet_of(echo_frame(false));
+    const std::vector<std::uint8_t> frame =
+        error_frame(netsim::IcmpTypeTimeExceeded, netsim::IcmpCodeTtlExceeded, request);
+    // 14 + 20 + 8 + 84: the whole request is quoted.
+    REQUIRE(frame.size() == 126);
+    const Dissection dissection = netsim::dissect_frame(frame);
+    const std::span<const DissectionNode> nodes = dissection.nodes;
+
+    CHECK(dissection.summary ==
+          summary_of("ICMP", "192.0.2.2", "192.0.2.1",
+                     "Time-to-live exceeded (Time to live exceeded in transit)"));
+    CHECK(problem_count(nodes) == 0);
+    CHECK(uncovered_bytes(nodes, frame.size()) == std::string{});
+
+    const std::size_t icmp = index_of(nodes, 0, "Internet Control Message Protocol");
+    REQUIRE(icmp + 25 < nodes.size());
+    // The ICMP layer's own fields, then the quoted IPv4 header and its ICMP
+    // echo one level deeper, as Wireshark nests them.
+    struct Line {
+        std::uint32_t depth;
+        std::string_view label;
+        std::string_view value; // empty: not checked
+        std::size_t offset;
+    };
+    constexpr std::array Expected{
+        Line{0, "Internet Control Message Protocol", "", 34},
+        Line{1, "Type", "11 (Time-to-live exceeded)", 34},
+        Line{1, "Code", "0 (Time to live exceeded in transit)", 35},
+        Line{1, "Checksum", "", 36},
+        Line{1, "Unused", "00000000", 38},
+        Line{1, "Internet Protocol Version 4", "Src: 192.0.2.1, Dst: 192.0.2.2", 42},
+        Line{2, "Version", "4", 42},
+        Line{2, "Header Length", "20 bytes (5)", 42},
+        Line{2, "Differentiated Services Field", "", 43},
+        Line{3, "Differentiated Services Codepoint", "", 43},
+        Line{3, "Explicit Congestion Notification", "", 43},
+        Line{2, "Total Length", "84", 44},
+        Line{2, "Identification", "0x1c46 (7238)", 46},
+        Line{2, "Flags", "0x2, Don't fragment", 48},
+        Line{3, "Reserved bit", "Not set", 48},
+        Line{3, "Don't fragment", "Set", 48},
+        Line{3, "More fragments", "Not set", 48},
+        Line{2, "Fragment Offset", "0", 48},
+        Line{2, "Time to Live", "64", 50},
+        Line{2, "Protocol", "ICMP (1)", 51},
+        Line{2, "Header Checksum", "", 52},
+        Line{2, "Source Address", "192.0.2.1", 54},
+        Line{2, "Destination Address", "192.0.2.2", 58},
+        Line{1, "Internet Control Message Protocol", "", 62},
+        Line{2, "Type", "8 (Echo (ping) request)", 62},
+        Line{2, "Code", "0", 63},
+    };
+    for (std::size_t i = 0; i < Expected.size(); ++i) {
+        const DissectionNode& node = nodes[icmp + i];
+        INFO("node " << icmp + i << ": " << node.label);
+        CHECK(node.depth == Expected[i].depth);
+        CHECK(node.label == Expected[i].label);
+        CHECK(node.offset == Expected[i].offset);
+        if (!Expected[i].value.empty()) {
+            CHECK(node.value == Expected[i].value);
+        }
+    }
+    // The quoted IP header checksum is checked; the quoted ICMP checksum is
+    // not, as in Wireshark.
+    CHECK(nodes[icmp + 20].value.ends_with("[correct]"));
+    const std::size_t inner_checksum = index_of(nodes, 2, "Checksum");
+    REQUIRE(inner_checksum < nodes.size());
+    CHECK(nodes[inner_checksum].value.ends_with("[unverified]"));
+    const DissectionNode* sequence = find_node(nodes, "Sequence Number");
+    REQUIRE(sequence != nullptr);
+    CHECK(sequence->depth == 2);
+    CHECK(sequence->value == "1 (0x0001)");
+    // The frame's own IPv4 header shows the TOS of an ICMP error.
+    const DissectionNode* services = find_node(nodes, "Differentiated Services Field");
+    REQUIRE(services != nullptr);
+    CHECK(services->value == "0xc0 (DSCP: CS6, ECN: Not-ECT)");
+}
+
+TEST_CASE("an error quoting 548 of 1500 bytes is not malformed", "[dissect][icmp]") {
+    // A 1500-byte packet from A to B; its quote is cut on purpose.
+    netsim::Ipv4Header header;
+    header.protocol = netsim::Ipv4ProtocolUdp;
+    header.source = IpA;
+    header.destination = IpB;
+    const std::vector<std::uint8_t> payload(1480, 0xAB);
+    const std::vector<std::uint8_t> big = netsim::build_ipv4_packet(header, payload).value();
+    const std::vector<std::uint8_t> frame =
+        error_frame(netsim::IcmpTypeDestinationUnreachable, netsim::IcmpCodeHostUnreachable, big);
+    REQUIRE(frame.size() == 14 + 576);
+
+    const Dissection dissection = netsim::dissect_frame(frame);
+    CHECK(dissection.summary.info == "Destination unreachable (Host unreachable)");
+    CHECK(problem_count(dissection.nodes) == 0);
+    CHECK(uncovered_bytes(dissection.nodes, frame.size()) == std::string{});
+    // The quoted header still says 1500.
+    const std::size_t quoted = index_of(dissection.nodes, 2, "Total Length");
+    REQUIRE(quoted < dissection.nodes.size());
+    CHECK(dissection.nodes[quoted].value == "1500");
+}
+
+TEST_CASE("destination unreachable codes are named as in Wireshark", "[dissect][icmp]") {
+    const std::vector<std::uint8_t> request = packet_of(echo_frame(false));
+    const std::array<std::string_view, 4> names{
+        "Network unreachable",
+        "Host unreachable",
+        "Protocol unreachable",
+        "Port unreachable",
+    };
+    for (std::size_t code = 0; code < names.size(); ++code) {
+        const Dissection dissection = netsim::dissect_frame(error_frame(
+            netsim::IcmpTypeDestinationUnreachable, static_cast<std::uint8_t>(code), request));
+        CHECK(dissection.summary.info ==
+              "Destination unreachable (" + std::string{names[code]} + ")");
+    }
+}

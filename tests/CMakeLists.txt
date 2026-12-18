@@ -141,6 +141,9 @@ if(NOT EMSCRIPTEN)
     netsim_add_tshark_test(NAME linux_bridge_c
                            CAPTURE "${PROJECT_SOURCE_DIR}/tests/data/captures/bridge-linux-c.pcap"
                            FRAMES 1)
+    # One of each ICMP error, with the packet it quotes, on A's interface.
+    netsim_add_tshark_test(NAME icmp_errors CAPTURE "${NETSIM_CAPTURE_DIR}/icmp-errors.pcap"
+                           FRAMES 10 FIXTURE test_captures)
 endif()
 
 # --- netsim (the CLI) ---------------------------------------------------------
