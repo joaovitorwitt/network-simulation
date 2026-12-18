@@ -75,6 +75,21 @@ engine::math::Vec2 port_label_position(engine::math::Vec2 center, engine::math::
     return exit + (delta * (distance / length));
 }
 
+engine::math::Vec2 queue_bar_center(engine::math::Vec2 center, engine::math::Vec2 size,
+                                    engine::math::Vec2 toward) {
+    const engine::math::Vec2 exit = cable_exit(center, size, toward);
+    const engine::math::Vec2 delta = toward - center;
+    const float length = engine::math::length(delta);
+    if (length == 0.0f) {
+        return exit;
+    }
+    const engine::math::Vec2 along = delta * (1.0f / length);
+    // Turned a quarter to the left on a screen whose y grows downward:
+    // (1, 0), to the right, becomes (0, -1), up.
+    const engine::math::Vec2 left{along.y, -along.x};
+    return exit + (along * QueueBarDistance) + (left * QueueBarSide);
+}
+
 PortSlot switch_port_slot(engine::math::Vec2 center, std::size_t port_count, std::size_t index) {
     const float row_width = SwitchWidth - (2.0f * SwitchPortMargin);
     const float cell = row_width / static_cast<float>(port_count);

@@ -11,6 +11,7 @@ add_library(designer_logic STATIC
     src/frame_inspector.cpp
     src/live_tables.cpp
     src/properties.cpp
+    src/queues.cpp
     src/run_session.cpp
 )
 target_include_directories(designer_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")

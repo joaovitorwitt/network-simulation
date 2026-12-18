@@ -56,6 +56,13 @@ inline constexpr RealNanoseconds MaxRealStep = 100'000'000; // 100 ms
 // is paused, so the window keeps responding (a broadcast storm, later).
 inline constexpr std::uint64_t EventBudgetPerFrame = 10'000;
 
+// A run pauses each time its record grows by this many frames (#73). Every
+// frame stays in the record (the Frames panel and the capture export need
+// them), about 180 bytes each plus its bytes, so a broadcast storm at full
+// speed would fill the memory in minutes: the pause bounds it, and Play goes
+// on for as many more.
+inline constexpr std::uint64_t RecordLimitStep = 1'000'000;
+
 struct RunSession {
     Simulation simulation;
     bool paused = false;
@@ -67,6 +74,9 @@ struct RunSession {
     // Every transmission before this index has finished (arrived or been
     // dropped) and can no longer be drawn on a cable. Only moves forward.
     std::size_t first_unfinished = 0;
+    // update_run pauses when the record holds this many frames, and raises it
+    // by RecordLimitStep.
+    std::uint64_t record_limit = RecordLimitStep;
 };
 
 // Starts a run of the document's network. Returns empty, with the problems in
@@ -82,6 +92,7 @@ enum class UpdateOutcome : std::uint8_t {
     Paused,         // nothing happened
     Advanced,       // simulated time moved forward
     BudgetExceeded, // too many events this frame: the run is now paused
+    RecordLimit,    // the record reached record_limit: the run is now paused
 };
 
 // Moves the run forward by the simulated time that matches `real_elapsed` at
@@ -92,6 +103,9 @@ enum class UpdateOutcome : std::uint8_t {
 // and the remainder of that division is kept for the next call, so 60 frames
 // that add up to one second advance exactly `speed` nanoseconds, never one
 // less because of rounding.
+//
+// When the record reaches record_limit, the run pauses and the limit goes up
+// by RecordLimitStep (RecordLimit wins over BudgetExceeded when both happen).
 UpdateOutcome update_run(RunSession& run, RealNanoseconds real_elapsed);
 
 // Runs exactly one event and pauses. Returns false when nothing was left.

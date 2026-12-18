@@ -20,6 +20,7 @@
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
 #include "frame_inspector.hpp"
+#include "queues.hpp"
 #include "run_session.hpp"
 
 namespace netsim::designer {
@@ -30,6 +31,8 @@ namespace {
 constexpr ImVec4 FloodedTextColor{1.00f, 0.62f, 0.30f, 1.0f};
 constexpr ImVec4 ReasonTextColor{0.70f, 0.76f, 0.84f, 1.0f};
 constexpr ImVec4 ErrorColor{1.0f, 0.45f, 0.40f, 1.0f};
+// A dropped frame, in the red of the drop marks on the diagram.
+constexpr ImVec4 DroppedTextColor{1.00f, 0.42f, 0.38f, 1.0f};
 // The selected field's bytes, and the byte under the mouse.
 constexpr ImVec4 SelectedBytesColor{0.26f, 0.46f, 0.78f, 0.90f};
 constexpr ImVec4 HoveredByteColor{0.50f, 0.50f, 0.55f, 0.45f};
@@ -203,11 +206,19 @@ void draw_frame_list(const design::Document& doc, const RunSession& run, FramesP
                 selected ? panel.dissection.summary : dissect_frame(transmission.frame).summary;
             const std::optional<DeviceId> to = receiver(run.simulation, transmission);
 
+            // A dropped frame's row is drawn in red, and says why when hovered.
+            const bool dropped = (transmission.outcome != TransmissionOutcome::Delivered);
             ImGui::TableNextRow();
+            if (dropped) {
+                ImGui::PushStyleColor(ImGuiCol_Text, DroppedTextColor);
+            }
             ImGui::TableNextColumn();
             const std::string number = std::to_string(frame_number(transmission));
             if (ImGui::Selectable(number.c_str(), selected, ImGuiSelectableFlags_SpanAllColumns)) {
                 select_frame(panel, record, index, canvas);
+            }
+            if (dropped) {
+                ImGui::SetItemTooltip("%s", drop_reason(run.simulation, transmission).c_str());
             }
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(format_seconds(transmission.start_time).c_str());
@@ -223,6 +234,9 @@ void draw_frame_list(const design::Document& doc, const RunSession& run, FramesP
             ImGui::TextUnformatted(summary.info.c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(outcome_text(transmission, now));
+            if (dropped) {
+                ImGui::PopStyleColor();
+            }
             if (target == row) {
                 ImGui::SetScrollHereY(0.5f);
             }
@@ -426,6 +440,10 @@ void draw_inspector(const design::Document& doc, const RunSession& run, FramesPa
     }
     const Transmission& transmission = record[*panel.selected_frame];
     ImGui::TextUnformatted(frame_heading(doc, run, transmission).c_str());
+    // For a dropped frame: where and why.
+    if (const std::string reason = drop_reason(run.simulation, transmission); !reason.empty()) {
+        ImGui::TextColored(DroppedTextColor, "%s", reason.c_str());
+    }
     // For a frame a switch sent: why it went this way.
     if (const std::string reason = frame_reason(run.simulation, transmission); !reason.empty()) {
         ImGui::TextColored(frame_kind(run.simulation, transmission) == FrameKind::Flooded

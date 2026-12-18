@@ -294,6 +294,7 @@ if(TARGET designer_logic)
         designer/frame_inspector_test.cpp
         designer/live_tables_test.cpp
         designer/properties_test.cpp
+        designer/queues_test.cpp
         designer/run_session_test.cpp
     )
     target_link_libraries(designer_tests PRIVATE designer_logic Catch2::Catch2WithMain)

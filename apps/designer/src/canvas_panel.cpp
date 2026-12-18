@@ -23,6 +23,7 @@
 
 #include "cable_tool.hpp"
 #include "canvas_view.hpp"
+#include "queues.hpp"
 #include "run_session.hpp"
 
 namespace netsim::designer {
@@ -81,6 +82,16 @@ constexpr ImVec4 FrameColor{0.35f, 0.80f, 0.95f, 1.0f};
 constexpr ImVec4 FloodedFrameColor{1.00f, 0.62f, 0.30f, 1.0f};
 constexpr ImVec4 FrameBorderColor{0.05f, 0.20f, 0.30f, 1.0f};
 constexpr ImVec4 RunNoticeColor{0.95f, 0.80f, 0.35f, 1.0f};
+// A queue's bar: amber while it has room, red once it is full; and the mark
+// of a frame dropped there.
+constexpr ImVec4 QueueBackColor{0.10f, 0.10f, 0.12f, 1.0f};
+constexpr ImVec4 QueueFillColor{0.95f, 0.75f, 0.30f, 1.0f};
+constexpr ImVec4 QueueFullColor{1.00f, 0.38f, 0.32f, 1.0f};
+constexpr ImVec4 QueueBorderColor{0.80f, 0.82f, 0.86f, 1.0f};
+constexpr ImVec4 DroppedColor{1.00f, 0.30f, 0.28f, 1.0f};
+constexpr float QueueFontSize = 12.0f;
+constexpr float DropMarkSize = 10.0f; // the side of the cross, in world units
+constexpr float DropMarkGap = 4.0f;   // between the bar and the cross
 
 ImU32 to_u32(const ImVec4& color) {
     return ImGui::ColorConvertFloat4ToU32(color);
@@ -119,9 +130,15 @@ void set_error(StatusMessage& status, std::string text) {
 
 // --- Toolbar -----------------------------------------------------------------
 
-// A small colored square followed by a word, for the run's legend.
+// A small colored square followed by a word, for the run's legend, on the
+// same line as what came before it unless it does not fit there.
 void legend_entry(const ImVec4& color, const char* text) {
     const float side = ImGui::GetTextLineHeight() * 0.8f;
+    const float width = side + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(text).x;
+    ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x < width) {
+        ImGui::NewLine();
+    }
     const ImVec2 corner = ImGui::GetCursorScreenPos();
     const float top = corner.y + ((ImGui::GetTextLineHeight() - side) / 2.0f);
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2{corner.x, top},
@@ -160,17 +177,21 @@ void draw_toolbar(CanvasState& state, bool editing) {
     ImGui::TextDisabled("|  Zoom %ld%%", std::lround(state.camera.zoom * 100.0f));
     if (!editing) {
         ImGui::SameLine();
-        ImGui::TextColored(RunNoticeColor, "|  Run mode: editing is off. Stop the run to edit.");
-        // What the colors of the frames on the cables mean.
-        ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
+        ImGui::TextColored(RunNoticeColor, "|  Run mode: stop the run to edit.");
+        // What the colors on the cables mean. Each entry goes to the next
+        // line when the panel is too narrow for it.
         legend_entry(FrameColor, "frame");
-        ImGui::SameLine();
         legend_entry(FloodedFrameColor, "flooded");
         ImGui::SetItemTooltip("A switch flooded it: the destination was broadcast, multicast or\n"
                               "not in its table, so it sent a copy out of every other port.\n"
                               "Hover a frame on a cable to see why it is there.");
+        legend_entry(QueueFillColor, "queue");
+        ImGui::SetItemTooltip("Frames waiting for the sender to be free, beside the cable near\n"
+                              "the end that sends them: waiting / room. Red when full: the\n"
+                              "next frame that finds the sender busy is dropped.");
+        legend_entry(DroppedColor, "dropped");
+        ImGui::SetItemTooltip("A queue was full and dropped a frame (packet loss).\n"
+                              "Select the cable to see how many each end dropped.");
     }
 }
 
@@ -626,6 +647,75 @@ void draw_pending_cable(ImDrawList& draw_list, const Canvas& canvas, const desig
                       std::max(LinkThickness * canvas.camera.zoom, 1.0f));
 }
 
+// The center of the bar of the queue of one direction of a link, near its
+// sending end. Empty when the link or one of its devices is gone.
+std::optional<Vec2> queue_position(const design::Document& doc, LinkId link_id,
+                                   Direction direction) {
+    const LinkConfig* link = design::find_link(doc, link_id);
+    if (link == nullptr) {
+        return std::nullopt;
+    }
+    const bool a_to_b = (direction == Direction::AToB);
+    const std::optional<Placed> from = placed(doc, a_to_b ? link->a.device : link->b.device);
+    const std::optional<Placed> to = placed(doc, a_to_b ? link->b.device : link->a.device);
+    if (!from.has_value() || !to.has_value()) {
+        return std::nullopt;
+    }
+    return queue_bar_center(from->center, from->size, to->center);
+}
+
+// The queues that hold frames, each a bar filled as far as it is full, with
+// "waiting/room" over it; then a red cross, fading, beside each queue that
+// dropped a frame a moment ago, with its count of drops.
+void draw_queues(ImDrawList& draw_list, const Canvas& canvas, const design::Document& doc,
+                 const RunSession& run, std::span<const DropMark> drops) {
+    const float zoom = canvas.camera.zoom;
+    const Vec2 half{QueueBarWidth / 2.0f, QueueBarHeight / 2.0f};
+    const std::vector<QueueView> views = queue_views(run.simulation);
+    for (const QueueView& view : queues_to_draw(views)) {
+        const std::optional<Vec2> center = queue_position(doc, view.link, view.direction);
+        if (!center.has_value()) {
+            continue;
+        }
+        const ImVec2 top_left = to_screen(canvas, *center - half);
+        const ImVec2 bottom_right = to_screen(canvas, *center + half);
+        draw_list.AddRectFilled(top_left, bottom_right, to_u32(QueueBackColor));
+        const float filled_right = top_left.x + ((bottom_right.x - top_left.x) * queue_fill(view));
+        draw_list.AddRectFilled(top_left, ImVec2{filled_right, bottom_right.y},
+                                to_u32(queue_full(view) ? QueueFullColor : QueueFillColor));
+        draw_list.AddRect(top_left, bottom_right, to_u32(QueueBorderColor));
+        const Vec2 label{center->x, center->y - half.y - (QueueFontSize * 0.6f)};
+        centered_text(draw_list, canvas, label, QueueFontSize, TextColor, queue_fill_text(view));
+    }
+
+    ImFont* font = ImGui::GetFont();
+    const float thickness = std::max(2.0f * zoom, 1.0f);
+    const Vec2 corner{DropMarkSize / 2.0f, DropMarkSize / 2.0f};
+    for (const DropMark& mark : drops) {
+        const float strength = drop_mark_strength(mark);
+        if (strength <= 0.0f) {
+            continue;
+        }
+        const std::optional<Vec2> center = queue_position(doc, mark.link, mark.direction);
+        if (!center.has_value()) {
+            continue;
+        }
+        ImVec4 faded = DroppedColor;
+        faded.w = strength;
+        const ImU32 color = to_u32(faded);
+        const Vec2 cross{center->x + half.x + DropMarkGap + corner.x, center->y};
+        draw_list.AddLine(to_screen(canvas, cross - corner), to_screen(canvas, cross + corner),
+                          color, thickness);
+        draw_list.AddLine(to_screen(canvas, Vec2{cross.x - corner.x, cross.y + corner.y}),
+                          to_screen(canvas, Vec2{cross.x + corner.x, cross.y - corner.y}), color,
+                          thickness);
+        const std::string count = group_digits(mark.dropped) + " dropped";
+        const ImVec2 text_at = to_screen(
+            canvas, Vec2{cross.x + corner.x + DropMarkGap, cross.y - (QueueFontSize / 2.0f)});
+        draw_list.AddText(font, QueueFontSize * zoom, text_at, color, count.c_str());
+    }
+}
+
 // A frame on a cable, where it is drawn.
 struct DrawnFrame {
     std::size_t transmission = 0; // index in the record
@@ -725,7 +815,7 @@ Item hovered_item(const design::Document& doc, const CanvasState& state, const C
 }
 
 void draw_canvas(const design::Document& doc, const CanvasState& state, const Canvas& canvas,
-                 const RunSession* run) {
+                 const RunSession* run, std::span<const DropMark> drops) {
     ImDrawList& draw_list = *ImGui::GetWindowDrawList();
     const ImVec2 min = to_imvec(canvas.origin);
     const ImVec2 max = to_imvec(canvas.origin + canvas.size);
@@ -736,7 +826,7 @@ void draw_canvas(const design::Document& doc, const CanvasState& state, const Ca
 
     const Item hovered = hovered_item(doc, state, canvas, run == nullptr);
     // Back to front: grid, links, devices, port names, the cable being made,
-    // then the frames on the cables, so a frame is never hidden.
+    // the queues, then the frames on the cables, so a frame is never hidden.
     draw_grid(draw_list, canvas);
     draw_links(draw_list, canvas, doc, state, hovered);
     draw_devices(draw_list, canvas, doc, state, hovered);
@@ -744,6 +834,7 @@ void draw_canvas(const design::Document& doc, const CanvasState& state, const Ca
     draw_pending_cable(draw_list, canvas, doc, state);
     std::vector<DrawnFrame> drawn;
     if (run != nullptr) {
+        draw_queues(draw_list, canvas, doc, *run, drops);
         drawn = draw_frames(draw_list, canvas, doc, *run);
     }
 
@@ -762,7 +853,7 @@ int diagram_window_flags() {
 }
 
 void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* run,
-                  bool keyboard_free, StatusMessage& status) {
+                  std::span<const DropMark> drops, bool keyboard_free, StatusMessage& status) {
     const bool editing = (run == nullptr);
     draw_toolbar(state, editing);
 
@@ -792,7 +883,7 @@ void draw_diagram(design::Document& doc, CanvasState& state, const RunSession* r
     // Draw with the camera as the input left it (zoom and pan apply at once).
     Canvas canvas = canvas_before;
     canvas.camera = state.camera;
-    draw_canvas(doc, state, canvas, run);
+    draw_canvas(doc, state, canvas, run, drops);
     // Last: the menu is a new window, and the canvas's drawing above asks
     // ImGui about the invisible button, which must still be the last item.
     if (editing) {
