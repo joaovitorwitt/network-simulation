@@ -190,8 +190,12 @@ EchoInFrame echo_in(const Transmission& t) {
     if (!echo) {
         return EchoInFrame{};
     }
-    return EchoInFrame{true, frame.value().header.source, packet.value().received.header,
-                       echo.value().is_reply};
+    EchoInFrame result;
+    result.found = true;
+    result.ethernet_source = frame.value().header.source;
+    result.ip = packet.value().received.header;
+    result.is_reply = echo.value().is_reply;
+    return result;
 }
 
 // Pings `destination` once from A and runs until the ping is over.

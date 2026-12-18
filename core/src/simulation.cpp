@@ -346,15 +346,14 @@ Result<std::size_t> host_index(const Simulation& simulation, DeviceId id) {
     if (!device) {
         return Error{"device " + std::to_string(id.value) + " does not exist"};
     }
+    const std::string name = "device " + std::to_string(id.value);
     switch (simulation.config.devices[*device].kind) {
         case DeviceKind::Host:
             break;
         case DeviceKind::Switch:
-            return Error{"device " + std::to_string(id.value) +
-                         " is a switch: switches send no frames of their own"};
+            return Error{name + " is a switch: switches send no frames of their own"};
         case DeviceKind::Router:
-            return Error{"device " + std::to_string(id.value) +
-                         " is a router: routers take no commands, they only answer"};
+            return Error{name + " is a router: routers take no commands, they only answer"};
     }
     return *device;
 }
