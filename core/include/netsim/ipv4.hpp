@@ -41,7 +41,7 @@
 //     parse_ipv4_packet()     both, plus the payload: what a host uses
 //
 // Out of scope for now: writing options (received ones are skipped),
-// fragmentation and reassembly, forwarding.
+// fragmentation and reassembly. Routers forward packets in router.cpp.
 
 #include <netsim/ipv4_address.hpp>
 #include <netsim/result.hpp>

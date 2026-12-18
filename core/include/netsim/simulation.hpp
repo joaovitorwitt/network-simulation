@@ -31,7 +31,8 @@
 //
 // Everything the run does is recorded in an append-only list of transmissions,
 // which the editor animates, the inspector shows and the pcap export writes.
-// Each frame a switch handles also adds a SwitchDecision to a second list.
+// Each frame a switch handles adds a SwitchDecision to a second list, and each
+// IPv4 packet a router handles a RouterDecision to a third.
 
 #include <netsim/event_queue.hpp>
 #include <netsim/host.hpp>
@@ -114,8 +115,10 @@ struct Transmission {
     std::vector<std::uint8_t> frame;     // the buffer, from the destination address
     TransmissionOutcome outcome = TransmissionOutcome::Delivered;
     // For a frame a switch sent: its decision in switch_decisions(), which says
-    // whether the frame was flooded or forwarded and why. Empty for frames a
-    // host sent. A switch's copies of one frame share the decision.
+    // whether the frame was flooded or forwarded and why; a switch's copies of
+    // one frame share the decision. For a packet a router forwarded: its
+    // decision in router_decisions(). Empty for frames a host sent, and for
+    // the ARP packets and replies of a router.
     std::optional<std::uint64_t> decision;
 
     friend bool operator==(const Transmission&, const Transmission&) = default;
@@ -216,8 +219,9 @@ struct Simulation {
     std::vector<detail::LinkState> links;     // parallel to config.links
     EventQueue<detail::SimEvent> events;
     std::vector<Transmission> record;
-    std::vector<SendFailure> failures;     // in the order they happened
-    std::vector<SwitchDecision> decisions; // every frame switches handled, in order
+    std::vector<SendFailure> failures;            // in the order they happened
+    std::vector<SwitchDecision> decisions;        // every frame switches handled, in order
+    std::vector<RouterDecision> router_decisions; // every IPv4 packet routers handled
 };
 
 // --- Running ------------------------------------------------------------------
@@ -295,6 +299,15 @@ bool step(Simulation& simulation);
 // Every frame that switches handled, in the order they handled them. The span
 // is valid until the simulation changes.
 [[nodiscard]] std::span<const SwitchDecision> switch_decisions(const Simulation& simulation);
+
+// Every IPv4 packet that routers handled, in order (router.hpp). The span is
+// valid until the simulation changes.
+[[nodiscard]] std::span<const RouterDecision> router_decisions(const Simulation& simulation);
+
+// What a router counted while forwarding. Empty when the device is not in the
+// network or is not a router.
+[[nodiscard]] std::optional<RouterCounters> router_counters(const Simulation& simulation,
+                                                            DeviceId device);
 
 // --- Queues -------------------------------------------------------------------
 

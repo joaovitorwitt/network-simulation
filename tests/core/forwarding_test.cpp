@@ -1,0 +1,691 @@
+#include <netsim/arp.hpp>
+#include <netsim/checksum.hpp>
+#include <netsim/ethernet.hpp>
+#include <netsim/host.hpp>
+#include <netsim/icmp.hpp>
+#include <netsim/ipv4.hpp>
+#include <netsim/ipv4_address.hpp>
+#include <netsim/mac_address.hpp>
+#include <netsim/network_config.hpp>
+#include <netsim/ping.hpp>
+#include <netsim/result.hpp>
+#include <netsim/router.hpp>
+#include <netsim/sim_time.hpp>
+#include <netsim/simulation.hpp>
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+using netsim::ArpPacket;
+using netsim::DeviceConfig;
+using netsim::DeviceId;
+using netsim::DeviceKind;
+using netsim::EtherTypeArp;
+using netsim::EtherTypeIpv4;
+using netsim::InterfaceConfig;
+using netsim::Ipv4Address;
+using netsim::Ipv4Prefix;
+using netsim::LinkConfig;
+using netsim::LinkId;
+using netsim::MacAddress;
+using netsim::make_ipv4_address;
+using netsim::NetworkConfig;
+using netsim::Result;
+using netsim::RouteConfig;
+using netsim::RouteKind;
+using netsim::RouterAction;
+using netsim::RouterCounters;
+using netsim::RouterDecision;
+using netsim::Second;
+using netsim::Simulation;
+using netsim::Transmission;
+
+namespace {
+
+constexpr std::uint64_t Unlimited = 10'000'000;
+
+// RFC 9542 and RFC 5737 reserve these MAC and IPv4 addresses for documentation.
+constexpr MacAddress MacA{{0x00, 0x00, 0x5E, 0x00, 0x53, 0x01}};
+constexpr MacAddress MacB{{0x00, 0x00, 0x5E, 0x00, 0x53, 0x02}};
+constexpr MacAddress MacR1Eth0{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF0}};
+constexpr MacAddress MacR1Eth1{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF1}};
+constexpr MacAddress MacR2Eth0{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF2}};
+constexpr MacAddress MacR2Eth1{{0x00, 0x00, 0x5E, 0x00, 0x53, 0xF3}};
+constexpr Ipv4Address IpA = make_ipv4_address(192, 0, 2, 1);
+constexpr Ipv4Address IpR1Eth0 = make_ipv4_address(192, 0, 2, 254);
+constexpr Ipv4Address IpB = make_ipv4_address(198, 51, 100, 1);
+constexpr Ipv4Address IpR1Eth1 = make_ipv4_address(198, 51, 100, 254);
+// Between two routers: R1 eth1 203.0.113.1/24, R2 eth0 203.0.113.2/24.
+constexpr Ipv4Address IpR1Middle = make_ipv4_address(203, 0, 113, 1);
+constexpr Ipv4Address IpR2Middle = make_ipv4_address(203, 0, 113, 2);
+
+constexpr Ipv4Prefix prefix(std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint8_t d,
+                            std::uint8_t length) {
+    return Ipv4Prefix{make_ipv4_address(a, b, c, d), length};
+}
+
+constexpr Ipv4Prefix SubnetA = prefix(192, 0, 2, 0, 24);
+constexpr Ipv4Prefix SubnetB = prefix(198, 51, 100, 0, 24);
+constexpr Ipv4Prefix Everything = prefix(0, 0, 0, 0, 0);
+
+InterfaceConfig interface(std::string name, MacAddress mac, Ipv4Prefix ipv4) {
+    InterfaceConfig result;
+    result.name = std::move(name);
+    result.mac = mac;
+    result.ipv4 = ipv4;
+    return result;
+}
+
+DeviceConfig host(std::uint32_t id, MacAddress mac, Ipv4Address ip, Ipv4Address gateway) {
+    DeviceConfig device;
+    device.id = DeviceId{id};
+    device.kind = DeviceKind::Host;
+    device.name = "pc-" + std::to_string(id);
+    device.interfaces.push_back(interface("eth0", mac, Ipv4Prefix{ip, 24}));
+    device.default_gateway = gateway;
+    return device;
+}
+
+DeviceConfig router(std::uint32_t id, InterfaceConfig eth0, InterfaceConfig eth1) {
+    DeviceConfig device;
+    device.id = DeviceId{id};
+    device.kind = DeviceKind::Router;
+    device.name = "r" + std::to_string(id);
+    device.interfaces.push_back(std::move(eth0));
+    device.interfaces.push_back(std::move(eth1));
+    return device;
+}
+
+LinkConfig cable(std::uint32_t id, std::uint32_t device_a, std::uint32_t interface_a,
+                 std::uint32_t device_b, std::uint32_t interface_b) {
+    LinkConfig link;
+    link.id = LinkId{id};
+    link.a = {DeviceId{device_a}, interface_a};
+    link.b = {DeviceId{device_b}, interface_b};
+    return link;
+}
+
+// PC-A 192.0.2.1/24 (1) - link 1 - R1 (2) - link 2 - PC-B 198.51.100.1/24 (3).
+NetworkConfig one_router() {
+    NetworkConfig config;
+    config.devices.push_back(host(1, MacA, IpA, IpR1Eth0));
+    config.devices.push_back(router(2, interface("eth0", MacR1Eth0, Ipv4Prefix{IpR1Eth0, 24}),
+                                    interface("eth1", MacR1Eth1, Ipv4Prefix{IpR1Eth1, 24})));
+    config.devices.push_back(host(3, MacB, IpB, IpR1Eth1));
+    config.links.push_back(cable(1, 1, 0, 2, 0));
+    config.links.push_back(cable(2, 2, 1, 3, 0));
+    return config;
+}
+
+// PC-A (1) - link 1 - R1 (2) - link 2 - R2 (4) - link 3 - PC-B (3), with a
+// static route on each router to the far subnet.
+NetworkConfig two_routers() {
+    NetworkConfig config;
+    config.devices.push_back(host(1, MacA, IpA, IpR1Eth0));
+    DeviceConfig r1 = router(2, interface("eth0", MacR1Eth0, Ipv4Prefix{IpR1Eth0, 24}),
+                             interface("eth1", MacR1Eth1, Ipv4Prefix{IpR1Middle, 24}));
+    r1.routes.push_back(RouteConfig{SubnetB, IpR2Middle});
+    DeviceConfig r2 = router(4, interface("eth0", MacR2Eth0, Ipv4Prefix{IpR2Middle, 24}),
+                             interface("eth1", MacR2Eth1, Ipv4Prefix{IpR1Eth1, 24}));
+    r2.routes.push_back(RouteConfig{SubnetA, IpR1Middle});
+    config.devices.push_back(std::move(r1));
+    config.devices.push_back(host(3, MacB, IpB, IpR1Eth1));
+    config.devices.push_back(std::move(r2));
+    config.links.push_back(cable(1, 1, 0, 2, 0));
+    config.links.push_back(cable(2, 2, 1, 4, 0));
+    config.links.push_back(cable(3, 4, 1, 3, 0));
+    return config;
+}
+
+Simulation start(const NetworkConfig& config) {
+    Result<Simulation> created = netsim::create_simulation(config);
+    REQUIRE(created);
+    return std::move(created.value());
+}
+
+// Pings `destination` from A and runs until the ping is over.
+Simulation ping_from_a(const NetworkConfig& config, Ipv4Address destination,
+                       std::uint8_t ttl = netsim::Ipv4DefaultTtl) {
+    Simulation sim = start(config);
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = destination;
+    ping.count = 1;
+    ping.ttl = ttl;
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    netsim::advance_until(sim, 20 * Second, Unlimited);
+    return sim;
+}
+
+std::span<const RouterDecision> decisions_of(const Simulation& sim) {
+    return netsim::router_decisions(sim);
+}
+
+RouterCounters counters_of(const Simulation& sim, std::uint32_t device) {
+    return netsim::router_counters(sim, DeviceId{device}).value_or(RouterCounters{});
+}
+
+netsim::PingProbe only_probe(const Simulation& sim) {
+    const std::span<const netsim::PingRun> runs =
+        netsim::ping_runs(sim, DeviceId{1}).value_or(std::span<const netsim::PingRun>{});
+    REQUIRE(runs.size() == 1);
+    REQUIRE(runs[0].probes.size() == 1);
+    return runs[0].probes[0];
+}
+
+// What a frame carries, read for the checks below.
+struct FrameView {
+    netsim::EthernetHeader ethernet;
+    std::vector<std::uint8_t> ip; // the IPv4 packet, without padding; empty for ARP
+    netsim::ReceivedIpv4Header header;
+    bool echo = false; // an ICMP echo request or reply
+    bool echo_reply = false;
+};
+
+FrameView view(const Transmission& t) {
+    FrameView result;
+    const Result<netsim::EthernetFrame> frame = netsim::parse_ethernet_frame(t.frame);
+    REQUIRE(frame);
+    result.ethernet = frame.value().header;
+    if (result.ethernet.ether_type != EtherTypeIpv4) {
+        return result;
+    }
+    const Result<netsim::Ipv4Packet> packet = netsim::parse_ipv4_packet(frame.value().payload);
+    REQUIRE(packet);
+    result.header = packet.value().received;
+    const std::span<const std::uint8_t> bytes =
+        frame.value().payload.first(packet.value().received.total_length);
+    result.ip.assign(bytes.begin(), bytes.end());
+    if (result.header.header.protocol == netsim::Ipv4ProtocolIcmp) {
+        const Result<netsim::IcmpMessage> message =
+            netsim::parse_icmp_message(packet.value().payload);
+        if (message) {
+            const Result<netsim::IcmpEcho> echo = netsim::parse_icmp_echo(message.value());
+            result.echo = echo.has_value();
+            result.echo_reply = echo.has_value() && echo.value().is_reply;
+        }
+    }
+    return result;
+}
+
+bool is_arp(const Transmission& t) {
+    return view(t).ethernet.ether_type == EtherTypeArp;
+}
+
+ArpPacket arp_in(const Transmission& t) {
+    const Result<netsim::EthernetFrame> frame = netsim::parse_ethernet_frame(t.frame);
+    REQUIRE(frame);
+    const Result<ArpPacket> arp = netsim::parse_arp_packet(frame.value().payload);
+    REQUIRE(arp);
+    return arp.value();
+}
+
+// The frames that crossed one link, in order.
+std::vector<Transmission> on_link(const Simulation& sim, std::uint32_t link) {
+    std::vector<Transmission> result;
+    for (const Transmission& t : netsim::transmissions(sim)) {
+        if (t.link == LinkId{link}) {
+            result.push_back(t);
+        }
+    }
+    return result;
+}
+
+// The echo requests (or replies) that crossed one link, in order.
+std::vector<FrameView> echoes_on_link(const Simulation& sim, std::uint32_t link, bool replies) {
+    std::vector<FrameView> result;
+    for (const Transmission& t : on_link(sim, link)) {
+        FrameView frame = view(t);
+        if (frame.echo && frame.echo_reply == replies) {
+            result.push_back(std::move(frame));
+        }
+    }
+    return result;
+}
+
+// The header checksum computed from scratch over a 20-byte header.
+std::uint16_t full_checksum(std::span<const std::uint8_t> packet) {
+    std::array<std::uint8_t, netsim::Ipv4HeaderSize> header{};
+    for (std::size_t i = 0; i < header.size(); ++i) {
+        header[i] = packet[i];
+    }
+    header[10] = 0;
+    header[11] = 0;
+    return netsim::internet_checksum(header);
+}
+
+std::uint16_t checksum_field(std::span<const std::uint8_t> packet) {
+    return static_cast<std::uint16_t>((unsigned{packet[10]} << 8U) | packet[11]);
+}
+
+// A frame carrying `packet`, from A to `destination`.
+std::vector<std::uint8_t> ipv4_frame(const MacAddress& destination,
+                                     std::span<const std::uint8_t> packet) {
+    netsim::EthernetHeader header;
+    header.destination = destination;
+    header.source = MacA;
+    header.ether_type = EtherTypeIpv4;
+    Result<std::vector<std::uint8_t>> frame = netsim::build_ethernet_frame(header, packet);
+    REQUIRE(frame);
+    return std::move(frame.value());
+}
+
+std::vector<std::uint8_t> packet_to(Ipv4Address destination, std::uint8_t ttl = 64) {
+    netsim::Ipv4Header header;
+    header.ttl = ttl;
+    header.protocol = netsim::Ipv4ProtocolUdp;
+    header.source = IpA;
+    header.destination = destination;
+    const std::array<std::uint8_t, 4> payload{1, 2, 3, 4};
+    Result<std::vector<std::uint8_t>> packet = netsim::build_ipv4_packet(header, payload);
+    REQUIRE(packet);
+    return std::move(packet.value());
+}
+
+// Hands a frame straight to R1's eth0 in one_router(), at time 0.
+std::optional<RouterDecision> receive_at_r1(Simulation& sim, std::span<const std::uint8_t> frame,
+                                            netsim::detail::HostActions& actions) {
+    auto& r1 = std::get<netsim::detail::RouterState>(sim.devices[1].state);
+    return netsim::detail::router_receive_frame(r1, sim.config.devices[1], 0, 0, frame, 0, actions);
+}
+
+} // namespace
+
+// --- The incremental checksum ------------------------------------------------------
+
+TEST_CASE("update_internet_checksum follows the example of RFC 1624", "[forwarding]") {
+    // RFC 1624, section 4: the other words sum to 0xCD7A, and m = 0x5555
+    // changes to 0x3285.
+    const std::array<std::uint8_t, 4> before{0xCD, 0x7A, 0x55, 0x55};
+    const std::array<std::uint8_t, 4> after{0xCD, 0x7A, 0x32, 0x85};
+    CHECK(netsim::internet_checksum(before) == 0xDD2F);
+    CHECK(netsim::internet_checksum(after) == 0x0000);
+    // Equation 3 gives 0x0000; the older equation of RFC 1141 gave 0xFFFF.
+    CHECK(netsim::update_internet_checksum(0xDD2F, 0x5555, 0x3285) == 0x0000);
+    // And back again.
+    CHECK(netsim::update_internet_checksum(0x0000, 0x3285, 0x5555) == 0xDD2F);
+}
+
+TEST_CASE("Decrementing the TTL incrementally gives the recomputed checksum", "[forwarding]") {
+    struct Header {
+        std::uint16_t identification;
+        Ipv4Address source;
+        Ipv4Address destination;
+        std::uint8_t protocol;
+    };
+    std::vector<Header> headers{
+        {1, IpA, IpB, netsim::Ipv4ProtocolIcmp},
+        {
+            0xFFFF,
+            make_ipv4_address(255, 255, 255, 254),
+            make_ipv4_address(255, 255, 255, 255),
+            0xFF,
+        },
+        {0, make_ipv4_address(0, 0, 0, 1), make_ipv4_address(0, 0, 0, 0), 0},
+    };
+    // A header whose checksum is exactly 0x0000 at TTL 128, so the loop below
+    // crosses the point where the checksum wraps: with identification 0 its
+    // checksum C is the complement of the sum S of the other words; setting
+    // the identification to C makes the sum S + ~S = 0xFFFF, whose complement
+    // is 0x0000.
+    netsim::Ipv4Header zero;
+    zero.ttl = 128;
+    zero.protocol = netsim::Ipv4ProtocolUdp;
+    zero.source = IpA;
+    zero.destination = IpB;
+    const Result<std::vector<std::uint8_t>> probe = netsim::build_ipv4_packet(zero, {});
+    REQUIRE(probe);
+    headers.push_back({checksum_field(probe.value()), IpA, IpB, netsim::Ipv4ProtocolUdp});
+
+    for (std::size_t h = 0; h < headers.size(); ++h) {
+        netsim::Ipv4Header header;
+        header.identification = headers[h].identification;
+        header.source = headers[h].source;
+        header.destination = headers[h].destination;
+        header.protocol = headers[h].protocol;
+        for (unsigned ttl = 255; ttl >= 2; --ttl) {
+            header.ttl = static_cast<std::uint8_t>(ttl);
+            const Result<std::vector<std::uint8_t>> packet = netsim::build_ipv4_packet(header, {});
+            REQUIRE(packet);
+            const std::vector<std::uint8_t>& bytes = packet.value();
+            const auto old_word = static_cast<std::uint16_t>((ttl << 8U) | header.protocol);
+            const auto new_word = static_cast<std::uint16_t>(((ttl - 1U) << 8U) | header.protocol);
+            std::vector<std::uint8_t> decremented = bytes;
+            decremented[8] = static_cast<std::uint8_t>(ttl - 1U);
+            INFO("header " << h << ", TTL " << ttl);
+            CHECK(netsim::update_internet_checksum(checksum_field(bytes), old_word, new_word) ==
+                  full_checksum(decremented));
+        }
+    }
+    // The 0x0000 header did reach 0x0000.
+    zero.identification = headers.back().identification;
+    const Result<std::vector<std::uint8_t>> wrapped = netsim::build_ipv4_packet(zero, {});
+    REQUIRE(wrapped);
+    CHECK(checksum_field(wrapped.value()) == 0x0000);
+}
+
+// --- One router ----------------------------------------------------------------------
+
+TEST_CASE("A ping crosses a router: new MAC addresses, TTL 63, same IP packet", "[forwarding]") {
+    const Simulation sim = ping_from_a(one_router(), IpB);
+
+    const std::vector<FrameView> requests_1 = echoes_on_link(sim, 1, false);
+    const std::vector<FrameView> requests_2 = echoes_on_link(sim, 2, false);
+    REQUIRE(requests_1.size() == 1);
+    REQUIRE(requests_2.size() == 1);
+    const FrameView& in = requests_1[0];
+    const FrameView& out = requests_2[0];
+
+    CHECK(in.ethernet.source == MacA);
+    CHECK(in.ethernet.destination == MacR1Eth0);
+    CHECK(out.ethernet.source == MacR1Eth1);
+    CHECK(out.ethernet.destination == MacB);
+    CHECK(out.header.header.identification == in.header.header.identification);
+    CHECK(out.header.header.source == IpA);
+    CHECK(out.header.header.destination == IpB);
+    CHECK(in.header.header.ttl == 64);
+    CHECK(out.header.header.ttl == 63);
+    CHECK(out.header.checksum == full_checksum(out.ip));
+
+    // The reply comes back through the router with TTL 63 too.
+    const std::vector<FrameView> replies_1 = echoes_on_link(sim, 1, true);
+    REQUIRE(replies_1.size() == 1);
+    CHECK(replies_1[0].ethernet.source == MacR1Eth0);
+    CHECK(replies_1[0].ethernet.destination == MacA);
+    CHECK(replies_1[0].header.header.ttl == 63);
+    const netsim::PingProbe probe = only_probe(sim);
+    CHECK(probe.outcome == netsim::PingOutcome::Reply);
+    CHECK(probe.reply_ttl == 63);
+}
+
+TEST_CASE("A forwarded packet is the received one but for TTL and checksum", "[forwarding]") {
+    // A 24-byte packet: its frame is padded to 46 bytes of payload on both
+    // links, and the padding is not part of what the router forwards.
+    Simulation sim = start(one_router());
+    netsim::SendIpv4Packet send;
+    send.device = DeviceId{1};
+    send.destination = IpB;
+    send.protocol = netsim::Ipv4ProtocolUdp;
+    send.payload = {0xDE, 0xAD, 0xBE, 0xEF};
+    REQUIRE(netsim::schedule_command(sim, 0, send));
+    netsim::advance_until(sim, 5 * Second, Unlimited);
+
+    std::vector<std::vector<std::uint8_t>> packets;
+    for (const std::uint32_t link : {1U, 2U}) {
+        for (const Transmission& t : on_link(sim, link)) {
+            if (!is_arp(t)) {
+                packets.push_back(view(t).ip);
+            }
+        }
+    }
+    REQUIRE(packets.size() == 2);
+    const std::vector<std::uint8_t>& in = packets[0];
+    const std::vector<std::uint8_t>& out = packets[1];
+    REQUIRE(in.size() == 24);
+    REQUIRE(out.size() == 24);
+    for (std::size_t i = 0; i < in.size(); ++i) {
+        INFO("byte " << i);
+        if (i == 8) {
+            CHECK(out[i] == in[i] - 1); // the TTL
+        } else if (i != 10 && i != 11) {
+            CHECK(out[i] == in[i]);
+        }
+    }
+    CHECK(checksum_field(out) == full_checksum(out));
+}
+
+TEST_CASE("ARP happens on both sides of the router, and each step is recorded", "[forwarding]") {
+    const Simulation sim = ping_from_a(one_router(), IpB);
+
+    // Link 1: A asks for its gateway, R1 answers, then the echo request; the
+    // reply comes back later.
+    const std::vector<Transmission> link_1 = on_link(sim, 1);
+    REQUIRE(link_1.size() == 4);
+    CHECK(arp_in(link_1[0]).target_ip == IpR1Eth0);
+    CHECK(arp_in(link_1[1]).operation == netsim::ArpOperationReply);
+    // Link 2: R1 asks for B on its eth1, B answers; then the request and the
+    // reply. B learned R1 from its request, so B does not ask.
+    const std::vector<Transmission> link_2 = on_link(sim, 2);
+    REQUIRE(link_2.size() == 4);
+    CHECK(link_2[0].sender == DeviceId{2});
+    CHECK(arp_in(link_2[0]).sender_ip == IpR1Eth1);
+    CHECK(arp_in(link_2[0]).target_ip == IpB);
+    CHECK(link_2[1].sender == DeviceId{3});
+    CHECK(arp_in(link_2[1]).operation == netsim::ArpOperationReply);
+
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 2);
+
+    const RouterDecision& request = decisions[0];
+    CHECK(request.device == DeviceId{2});
+    CHECK(request.action == RouterAction::Forwarded);
+    CHECK(request.in_interface == 0);
+    CHECK(request.transmission == link_1[2].number);
+    CHECK(request.time == link_1[2].arrival_time);
+    CHECK(request.source == IpA);
+    CHECK(request.destination == IpB);
+    REQUIRE(request.route.has_value());
+    CHECK(request.route.value_or(netsim::Route{}).destination == SubnetB);
+    CHECK(request.route.value_or(netsim::Route{}).kind == RouteKind::Connected);
+    CHECK(request.next_hop == IpB);
+    CHECK(request.out_interface == 1U);
+    CHECK(request.ttl_before == 64);
+    CHECK(request.ttl_after == 63);
+    // R1 asked for B the moment the request arrived, and sent the request on
+    // when B answered; that frame points to the decision.
+    CHECK(link_2[0].start_time == request.time);
+    CHECK(link_2[2].decision == 0U);
+    CHECK(link_2[2].start_time == link_2[1].arrival_time);
+
+    const RouterDecision& reply = decisions[1];
+    CHECK(reply.action == RouterAction::Forwarded);
+    CHECK(reply.in_interface == 1);
+    CHECK(reply.transmission == link_2[3].number);
+    CHECK(reply.next_hop == IpA);
+    CHECK(reply.out_interface == 0U);
+    // R1 knew A from its request: the reply leaves at once.
+    CHECK(link_1[3].decision == 1U);
+    CHECK(link_1[3].start_time == reply.time);
+
+    // Frames that R1 made itself point to no decision.
+    CHECK_FALSE(link_1[1].decision.has_value());
+    CHECK_FALSE(link_2[0].decision.has_value());
+
+    RouterCounters expected;
+    expected.forwarded = 2;
+    CHECK(counters_of(sim, 2) == expected);
+}
+
+TEST_CASE("A packet with TTL 1 is not forwarded; with TTL 2 it arrives with 1", "[forwarding]") {
+    const Simulation expired = ping_from_a(one_router(), IpB, 1);
+    CHECK(on_link(expired, 2).empty());
+    const std::span<const RouterDecision> decisions = decisions_of(expired);
+    REQUIRE(decisions.size() == 1);
+    CHECK(decisions[0].action == RouterAction::TtlExpired);
+    CHECK(decisions[0].ttl_before == 1);
+    CHECK(decisions[0].ttl_after == 1);
+    CHECK(decisions[0].out_interface == 1U); // the route was looked up first
+    CHECK(counters_of(expired, 2).ttl_expired == 1);
+    CHECK(only_probe(expired).outcome == netsim::PingOutcome::NoReply);
+
+    const Simulation arrives = ping_from_a(one_router(), IpB, 2);
+    const std::vector<FrameView> requests = echoes_on_link(arrives, 2, false);
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].header.header.ttl == 1);
+    CHECK(only_probe(arrives).outcome == netsim::PingOutcome::Reply);
+}
+
+TEST_CASE("A destination with no route is dropped as NoRoute", "[forwarding]") {
+    const Simulation sim = ping_from_a(one_router(), make_ipv4_address(203, 0, 113, 9));
+    CHECK(on_link(sim, 2).empty());
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 1);
+    CHECK(decisions[0].action == RouterAction::NoRoute);
+    CHECK_FALSE(decisions[0].route.has_value());
+    CHECK_FALSE(decisions[0].next_hop.has_value());
+    CHECK_FALSE(decisions[0].out_interface.has_value());
+    CHECK(counters_of(sim, 2).no_route == 1);
+}
+
+TEST_CASE("A next hop that never answers ARP is NextHopUnreachable 3 s later", "[forwarding]") {
+    const Ipv4Address nobody = make_ipv4_address(198, 51, 100, 77);
+    const Simulation sim = ping_from_a(one_router(), nobody);
+
+    // Three requests for the missing address, one second apart, and nothing
+    // else on link 2.
+    const std::vector<Transmission> link_2 = on_link(sim, 2);
+    REQUIRE(link_2.size() == 3);
+    for (const Transmission& t : link_2) {
+        CHECK(arp_in(t).target_ip == nobody);
+    }
+
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 2);
+    CHECK(decisions[0].action == RouterAction::Forwarded);
+    CHECK(decisions[1].action == RouterAction::NextHopUnreachable);
+    CHECK(decisions[1].time == decisions[0].time + (3 * Second));
+    CHECK(decisions[1].transmission == decisions[0].transmission);
+    CHECK(decisions[1].next_hop == nobody);
+    CHECK(decisions[1].out_interface == 1U);
+
+    RouterCounters expected;
+    expected.forwarded = 1;
+    expected.next_hop_unreachable = 1;
+    CHECK(counters_of(sim, 2) == expected);
+    // A packet the router forwards is not its own failure.
+    CHECK(netsim::send_failures(sim).empty());
+}
+
+TEST_CASE("A directed broadcast to a router's subnet is not forwarded", "[forwarding]") {
+    const Simulation sim = ping_from_a(one_router(), make_ipv4_address(198, 51, 100, 255));
+    CHECK(on_link(sim, 2).empty());
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 1);
+    CHECK(decisions[0].action == RouterAction::Delivered);
+    CHECK(counters_of(sim, 2).delivered == 1);
+    // A broadcast echo request gets no reply (Linux's default).
+    CHECK(only_probe(sim).outcome == netsim::PingOutcome::NoReply);
+}
+
+TEST_CASE("A ping to the router itself is recorded as Delivered", "[forwarding]") {
+    const Simulation sim = ping_from_a(one_router(), IpR1Eth1);
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 1);
+    CHECK(decisions[0].action == RouterAction::Delivered);
+    CHECK(only_probe(sim).outcome == netsim::PingOutcome::Reply);
+    CHECK(only_probe(sim).reply_ttl == 64);
+}
+
+TEST_CASE("A packet in a broadcast frame is not forwarded", "[forwarding]") {
+    Simulation sim = start(one_router());
+    netsim::detail::HostActions actions;
+    const std::optional<RouterDecision> decision =
+        receive_at_r1(sim, ipv4_frame(netsim::BroadcastMac, packet_to(IpB)), actions);
+    REQUIRE(decision.has_value());
+    CHECK(decision.value_or(RouterDecision{}).action == RouterAction::DroppedBroadcast);
+    CHECK(actions.frames.empty());
+}
+
+TEST_CASE("A packet with a wrong checksum is dropped as invalid", "[forwarding]") {
+    Simulation sim = start(one_router());
+    std::vector<std::uint8_t> packet = packet_to(IpB);
+    packet[11] = static_cast<std::uint8_t>(packet[11] ^ 0x01U);
+    netsim::detail::HostActions actions;
+    const std::optional<RouterDecision> decision =
+        receive_at_r1(sim, ipv4_frame(MacR1Eth0, packet), actions);
+    REQUIRE(decision.has_value());
+    const RouterDecision d = decision.value_or(RouterDecision{});
+    CHECK(d.action == RouterAction::DroppedInvalid);
+    CHECK(d.destination == IpB); // what could be read is kept
+    CHECK(d.ttl_before == 64);
+    CHECK(actions.frames.empty());
+}
+
+TEST_CASE("ARP frames add no router decision", "[forwarding]") {
+    Simulation sim = start(one_router());
+    netsim::EthernetHeader header;
+    header.destination = netsim::BroadcastMac;
+    header.source = MacA;
+    header.ether_type = EtherTypeArp;
+    const Result<std::vector<std::uint8_t>> frame = netsim::build_ethernet_frame(
+        header, netsim::build_arp_packet(netsim::make_arp_request(MacA, IpA, IpR1Eth0)));
+    REQUIRE(frame);
+    netsim::detail::HostActions actions;
+    CHECK_FALSE(receive_at_r1(sim, frame.value(), actions).has_value());
+    CHECK(actions.frames.size() == 1); // the ARP reply
+}
+
+// --- Several routers -----------------------------------------------------------------
+
+TEST_CASE("A ping crosses two routers and arrives with TTL 62", "[forwarding]") {
+    const Simulation sim = ping_from_a(two_routers(), IpB);
+    const std::vector<FrameView> requests = echoes_on_link(sim, 3, false);
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].ethernet.source == MacR2Eth1);
+    CHECK(requests[0].header.header.ttl == 62);
+
+    const std::vector<FrameView> middle = echoes_on_link(sim, 2, false);
+    REQUIRE(middle.size() == 1);
+    CHECK(middle[0].ethernet.source == MacR1Eth1);
+    CHECK(middle[0].ethernet.destination == MacR2Eth0);
+
+    const netsim::PingProbe probe = only_probe(sim);
+    CHECK(probe.outcome == netsim::PingOutcome::Reply);
+    CHECK(probe.reply_ttl == 62);
+
+    // R1 sent the request to its static route's next hop.
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(!decisions.empty());
+    CHECK(decisions[0].device == DeviceId{2});
+    CHECK(decisions[0].route.value_or(netsim::Route{}).kind == RouteKind::Static);
+    CHECK(decisions[0].next_hop == IpR2Middle);
+}
+
+TEST_CASE("A routing loop ends when the TTL runs out", "[forwarding]") {
+    // Each router's default route points to the other. 198.18.0.1 (RFC 2544) is on
+    // neither router's subnets.
+    NetworkConfig config = two_routers();
+    config.devices[1].routes = {RouteConfig{Everything, IpR2Middle}};
+    config.devices[3].routes = {RouteConfig{Everything, IpR1Middle}};
+    const Simulation sim = ping_from_a(config, make_ipv4_address(198, 18, 0, 1));
+
+    // 64 on link 1, then 63 crossings of link 2, from TTL 63 down to 1.
+    CHECK(echoes_on_link(sim, 1, false).size() == 1);
+    const std::vector<FrameView> loop = echoes_on_link(sim, 2, false);
+    REQUIRE(loop.size() == 63);
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+        CHECK(std::size_t{loop[i].header.header.ttl} == 63 - i);
+    }
+
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 64);
+    for (std::size_t i = 0; i + 1 < decisions.size(); ++i) {
+        CHECK(decisions[i].action == RouterAction::Forwarded);
+    }
+    CHECK(decisions.back().action == RouterAction::TtlExpired);
+    CHECK(decisions.back().ttl_before == 1);
+    CHECK(counters_of(sim, 2).forwarded + counters_of(sim, 4).forwarded == 63);
+}
+
+TEST_CASE("The same run gives the same router decisions twice", "[forwarding]") {
+    const Simulation first = ping_from_a(two_routers(), IpB);
+    const Simulation second = ping_from_a(two_routers(), IpB);
+    CHECK(decisions_of(first).size() == 4);
+    const std::span<const RouterDecision> a = decisions_of(first);
+    const std::span<const RouterDecision> b = decisions_of(second);
+    CHECK(std::vector<RouterDecision>(a.begin(), a.end()) ==
+          std::vector<RouterDecision>(b.begin(), b.end()));
+    const std::span<const Transmission> c = netsim::transmissions(first);
+    const std::span<const Transmission> d = netsim::transmissions(second);
+    CHECK(std::vector<Transmission>(c.begin(), c.end()) ==
+          std::vector<Transmission>(d.begin(), d.end()));
+}

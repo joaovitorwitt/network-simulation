@@ -109,13 +109,21 @@ struct SendFailure {
 // functions are what simulation.cpp uses, and they can change.
 namespace detail {
 
+// A packet waiting for ARP.
+struct WaitingPacket {
+    std::vector<std::uint8_t> packet; // the whole IPv4 packet
+    // For a packet a router forwards: its RouterDecision (router.hpp). Empty
+    // for a packet the device itself sent.
+    std::optional<std::uint64_t> decision;
+};
+
 // An address the host is asking for with ARP, and the packets waiting for it.
 struct Resolution {
     std::uint64_t number = 0; // unique within the host: tells its timers apart
     std::uint32_t interface_index = 0;
     Ipv4Address address;
     std::uint32_t requests_sent = 0;
-    std::deque<std::vector<std::uint8_t>> waiting; // whole IPv4 packets, oldest first
+    std::deque<WaitingPacket> waiting; // oldest first
 };
 
 struct HostState {
@@ -165,7 +173,8 @@ using HostTimer =
 
 struct FrameToSend {
     std::uint32_t interface_index = 0;
-    std::vector<std::uint8_t> frame; // the Ethernet buffer, from the destination address
+    std::vector<std::uint8_t> frame;       // the Ethernet buffer, from the destination address
+    std::optional<std::uint64_t> decision; // WaitingPacket::decision: a forwarded packet
 };
 
 struct TimerToSet {
@@ -178,6 +187,9 @@ struct HostActions {
     std::vector<FrameToSend> frames;
     std::vector<TimerToSet> timers;
     std::vector<SendFailure> failures;
+    // Forwarded packets whose next hop did not answer ARP, by their
+    // RouterDecision. Packets the device sent itself are failures instead.
+    std::vector<std::uint64_t> unreachable_forwards;
 };
 
 // Every function takes the host's configuration and the current time.
@@ -200,6 +212,20 @@ struct OutgoingIpv4 {
 // to the host's pings (ping_send_failed).
 void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
                     const OutgoingIpv4& packet, HostActions& actions);
+
+// Sends a whole IPv4 packet to `next_hop` on an interface with an address: at
+// once when the ARP cache has its MAC address, otherwise after ARP, waiting
+// with the other packets for the same address. host_send_ipv4 ends here, and
+// so does a packet a router forwards, which passes its decision.
+void host_send_to_next_hop(HostState& host, const DeviceConfig& config, SimTime now,
+                           std::uint32_t interface_index, Ipv4Address next_hop,
+                           WaitingPacket packet, HostActions& actions);
+
+// Whether a received packet is for this device: one of its addresses on any
+// interface (RFC 1122, section 3.3.4.2, the "weak" host model Linux uses),
+// the limited broadcast 255.255.255.255, or the broadcast address of one of
+// its subnets.
+[[nodiscard]] bool is_for_host(const DeviceConfig& config, Ipv4Address destination);
 
 // Starts a ping. The command has been checked (schedule_command).
 void host_start_ping(HostState& host, const DeviceConfig& config, SimTime now,

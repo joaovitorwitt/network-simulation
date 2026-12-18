@@ -27,12 +27,49 @@
 // pings for its own addresses, with one ARP cache per interface (host.hpp).
 // Like Linux (the weak host model of RFC 1122, 3.3.4.2, and the default
 // arp_ignore = 0), it answers for any of its addresses whichever interface
-// the request came in on. Forwarding packets between interfaces comes in a
-// later issue.
+// the request came in on.
+//
+// Forwarding (RFC 1812, 5.2 and 5.3; Kurose and Ross, 8th ed., 4.2). Each
+// frame a router's card accepts goes through these steps, in this order:
+//
+//     1. ARP                         to the router's ARP code, as on a host
+//     2. IPv4 header checks          RFC 1812, 5.2.2, as on a host   DroppedInvalid
+//     3. one of its own addresses,   delivered to the router itself   Delivered
+//        255.255.255.255 or the
+//        broadcast of its subnets
+//     4. sent to a link-layer        never forwarded (RFC 1812,       DroppedBroadcast
+//        broadcast or multicast      5.3.4), nor IP multicast
+//        address
+//     5. route lookup                longest prefix match             NoRoute
+//     6. TTL of 1 or 0               not forwarded (RFC 1812, 5.3.1)  TtlExpired
+//     7. TTL - 1, new checksum, a new Ethernet frame to the next hop  Forwarded
+//
+// RFC 1812 does not order steps 5 and 6. Linux looks the route up first (in
+// ip_route_input, before ip_forward reads the TTL), so a packet with TTL 1
+// and no route is NoRoute; we do the same (ADR-0012). It matters for the
+// ICMP error the router will send.
+//
+// Only the Ethernet header, the TTL and the header checksum change: the IP
+// addresses, the identification, the flags, the options and the data are
+// the packet as it arrived. The checksum is updated incrementally (RFC 1624,
+// checksum.hpp). The MAC addresses change on every hop because each frame
+// only crosses one link; the IP addresses do not, because they name the two
+// ends of the whole path.
+//
+// The next hop is resolved with ARP on the outgoing interface, exactly as a
+// host does it (host.hpp): the packet waits, three requests one second
+// apart, then NextHopUnreachable. A packet that goes out of the interface it
+// came in on is forwarded; Linux would also send an ICMP redirect, which
+// version 1 leaves out (ADR-0012). There is no processing delay: the new
+// frame is handed to the outgoing interface when the old one has arrived.
+//
+// Each IPv4 packet a router handles adds a RouterDecision to the run's record,
+// so the editor can say why it went where it went.
 
 #include <netsim/host.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/sim_time.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -73,6 +110,58 @@ struct Route {
 [[nodiscard]] std::optional<Route> lookup_route(std::span<const Route> table,
                                                 Ipv4Address destination);
 
+// --- Decisions --------------------------------------------------------------
+
+// What a router did with an IPv4 packet (the steps above).
+enum class RouterAction : std::uint8_t {
+    Forwarded,          // sent toward the next hop (or waiting for its MAC address)
+    Delivered,          // for the router itself
+    DroppedInvalid,     // failed the header checks
+    DroppedBroadcast,   // a link-layer broadcast or multicast, or an IP multicast
+    TtlExpired,         // arrived with TTL 1 or 0
+    NoRoute,            // no route matches the destination
+    NextHopUnreachable, // the next hop did not answer 3 ARP requests
+};
+
+// One IPv4 packet handled by one router, so the editor can say "R1:
+// 198.51.100.7 matches 198.51.100.0/24, sent out eth1 to 198.51.100.7".
+//
+// A packet that had to wait for ARP has two decisions: Forwarded when it
+// arrived, and NextHopUnreachable, with the same transmission, route and next
+// hop, when the router gave up three seconds later. Linux counts it the same
+// way: as forwarded, then lost on the way out.
+struct RouterDecision {
+    SimTime time = 0; // when the whole frame had arrived, or when ARP gave up
+    DeviceId device;
+    std::uint32_t in_interface = 0;
+    std::uint64_t transmission = 0; // the frame's number in the record (simulation.hpp)
+    RouterAction action = RouterAction::Forwarded;
+    // From the header; zero when it could not be read (DroppedInvalid).
+    Ipv4Address source;
+    Ipv4Address destination;
+    // For Forwarded and NextHopUnreachable, and for TtlExpired (the route
+    // there was, since the lookup comes first); empty otherwise.
+    std::optional<Route> route;
+    std::optional<Ipv4Address> next_hop; // the route's next hop, or the destination itself
+    std::optional<std::uint32_t> out_interface;
+    std::uint8_t ttl_before = 0; // as it arrived
+    std::uint8_t ttl_after = 0;  // in the forwarded packet; ttl_before when not forwarded
+    friend bool operator==(const RouterDecision&, const RouterDecision&) = default;
+};
+
+// What a router counted while forwarding, one counter per action. What it
+// counted as an endpoint (the packets delivered to it) is in host_counters().
+struct RouterCounters {
+    std::uint64_t forwarded = 0;
+    std::uint64_t delivered = 0;
+    std::uint64_t dropped_invalid = 0;
+    std::uint64_t dropped_broadcast = 0;
+    std::uint64_t ttl_expired = 0;
+    std::uint64_t no_route = 0;
+    std::uint64_t next_hop_unreachable = 0;
+    friend constexpr bool operator==(const RouterCounters&, const RouterCounters&) = default;
+};
+
 // --- Internal state ---------------------------------------------------------
 
 // Read routers only through the functions in simulation.hpp; these types are
@@ -82,8 +171,22 @@ namespace detail {
 struct RouterState {
     // The router as an endpoint: its ARP caches (one per interface, since
     // entries are keyed by interface), its counters and the replies it sends.
+    // Forwarded packets wait for ARP here too.
     HostState endpoint;
+    std::vector<Route> table; // routing_table(config), computed once
+    RouterCounters counters;
 };
+
+// A frame that the interface's card accepted (simulation.cpp checks the
+// destination MAC address). Returns the decision for an IPv4 packet, with
+// every field but `transmission` filled in, and nothing for ARP and other
+// EtherTypes. `decision` is the index the decision will have in the record:
+// the forwarded frame carries it (FrameToSend::decision), and so does the
+// packet while it waits for ARP.
+[[nodiscard]] std::optional<RouterDecision>
+router_receive_frame(RouterState& router, const DeviceConfig& config, SimTime now,
+                     std::uint32_t interface_index, std::span<const std::uint8_t> frame,
+                     std::uint64_t decision, HostActions& actions);
 
 } // namespace detail
 

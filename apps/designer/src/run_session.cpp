@@ -329,6 +329,11 @@ namespace {
 
 // The decision behind a frame a switch sent, or nullptr.
 const SwitchDecision* decision_of(const Simulation& simulation, const Transmission& transmission) {
+    // A router's frames point to router decisions instead.
+    const DeviceConfig* sender = find_device(simulation.config, transmission.sender);
+    if ((sender == nullptr) || (sender->kind != DeviceKind::Switch)) {
+        return nullptr;
+    }
     const std::span<const SwitchDecision> decisions = switch_decisions(simulation);
     if (!transmission.decision.has_value() || (*transmission.decision >= decisions.size())) {
         return nullptr;
