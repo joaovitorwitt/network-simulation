@@ -6,6 +6,7 @@ add_library(netsim::design ALIAS netsim_design)
 
 target_sources(netsim_design PRIVATE
     src/document.cpp
+    src/history.cpp
 )
 
 target_include_directories(netsim_design PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

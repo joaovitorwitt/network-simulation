@@ -263,6 +263,7 @@ endif()
 # does, WebAssembly included.
 add_executable(design_tests
     design/document_test.cpp
+    design/history_test.cpp
 )
 target_link_libraries(design_tests PRIVATE netsim::design Catch2::Catch2WithMain)
 # Design files (netsim::design_json) need engine::data, which the WebAssembly

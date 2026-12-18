@@ -15,7 +15,7 @@
 //     connect(doc, LinkEndpoint{pc3, 0}, LinkEndpoint{sw, 2}); // into port3
 //
 // Every change goes through the operations below, never through the fields
-// directly, so that undo (M3) has a single place to record changes. Each
+// directly. Undo keeps whole copies of the document (history.hpp). Each
 // operation that can fail returns a Result, and a failed operation changes
 // nothing: it checks everything first and only then edits the document.
 //
