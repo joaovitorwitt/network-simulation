@@ -27,7 +27,33 @@
 // Received IPv4 packets are checked (RFC 1812, section 5.2.2) and kept when
 // they are addressed to one of the host's addresses. Hosts never forward.
 // ICMP echo requests get a reply; echo replies go to the host's pings
-// (ping.hpp, ping.cpp).
+// (ping.hpp, ping.cpp). A packet for a protocol the host does not have gets
+// an ICMP protocol unreachable back, as on Linux; TCP and UDP, which Linux
+// has, are dropped without one until they are written (ADR-0012).
+//
+// ICMP errors (RFC 1812, 4.3.2; RFC 1122, 3.2.2). host_send_icmp_error()
+// sends them, for a host and for a router (router.hpp), but never about:
+//
+//     an ICMP error                  errors about errors could go on forever;
+//                                    an echo request or reply can get one
+//     a packet sent to a broadcast   one packet would bring an error from
+//     or multicast IP address, or    every receiver
+//     in a link-layer broadcast or
+//     multicast frame
+//     a packet whose source is not   no one to send the error to: 0.0.0.0,
+//     one host                       127.0.0.0/8, 255.255.255.255, multicast,
+//                                    or the broadcast of a subnet it knows
+//     a fragment other than the      only the first has the headers the
+//     first                          sender needs to recognize it
+//
+// The error leaves with TTL 64, DF clear, and type of service 0xc0
+// ("internetwork control", RFC 1812, 4.3.2.5) plus the original's TOS bits,
+// as Linux sets it. Its source is the address of the interface it leaves by,
+// found by looking up the original sender (RFC 1812, 4.3.2.4; Linux's default
+// icmp_errors_use_inbound_ifaddr = 0), except for a packet that was
+// addressed to the device itself, which is answered from that address.
+// Linux limits how many errors it sends per destination (icmp_ratelimit);
+// version 1 does not (ADR-0012).
 //
 // A packet to one of the host's own addresses never reaches a cable: it is
 // delivered to the host itself, as Linux does through its loopback interface,
@@ -83,6 +109,7 @@ struct HostCounters {
     std::uint64_t arp_waiting_dropped = 0;    // the oldest waiting packet, when 100 wait
     std::uint64_t icmp_invalid = 0;           // too short, or a wrong checksum
     std::uint64_t icmp_echo_replies_sent = 0; // answers to echo requests
+    std::uint64_t icmp_errors_sent = 0;       // destination unreachable and time exceeded
     friend constexpr bool operator==(const HostCounters&, const HostCounters&) = default;
 };
 
@@ -205,6 +232,7 @@ struct OutgoingIpv4 {
     // Linux sets it on what a program sends (path MTU discovery, RFC 1191) and
     // not on the echo replies the kernel itself makes.
     bool dont_fragment = false;
+    std::uint8_t dscp_ecn = 0;             // the type of service byte: 0xc0 for an ICMP error
     std::span<const std::uint8_t> payload; // at most 1480 bytes
 };
 
@@ -226,6 +254,19 @@ void host_send_to_next_hop(HostState& host, const DeviceConfig& config, SimTime 
 // the limited broadcast 255.255.255.255, or the broadcast address of one of
 // its subnets.
 [[nodiscard]] bool is_for_host(const DeviceConfig& config, Ipv4Address destination);
+
+// Whether the rules above allow an ICMP error about `packet` (a valid IPv4
+// packet, from its header to its total length). link_broadcast: it came in a
+// frame sent to a broadcast or multicast MAC address.
+[[nodiscard]] bool may_send_icmp_error(const DeviceConfig& config,
+                                       std::span<const std::uint8_t> packet, bool link_broadcast);
+
+// Sends an ICMP error of this type and code about `packet`, quoting it, when
+// may_send_icmp_error() allows it. Returns whether it was sent (it may still
+// wait for ARP, or fail for want of a route back).
+bool host_send_icmp_error(HostState& host, const DeviceConfig& config, SimTime now,
+                          std::span<const std::uint8_t> packet, bool link_broadcast,
+                          std::uint8_t type, std::uint8_t code, HostActions& actions);
 
 // Starts a ping. The command has been checked (schedule_command).
 void host_start_ping(HostState& host, const DeviceConfig& config, SimTime now,

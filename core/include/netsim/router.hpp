@@ -40,14 +40,20 @@
 //     4. sent to a link-layer        never forwarded (RFC 1812,       DroppedBroadcast
 //        broadcast or multicast      5.3.4), nor IP multicast
 //        address
-//     5. route lookup                longest prefix match             NoRoute
-//     6. TTL of 1 or 0               not forwarded (RFC 1812, 5.3.1)  TtlExpired
+//     5. route lookup                longest prefix match;            NoRoute
+//                                    ICMP network unreachable
+//     6. TTL of 1 or 0               not forwarded (RFC 1812, 5.3.1); TtlExpired
+//                                    ICMP time exceeded
 //     7. TTL - 1, new checksum, a new Ethernet frame to the next hop  Forwarded
 //
 // RFC 1812 does not order steps 5 and 6. Linux looks the route up first (in
 // ip_route_input, before ip_forward reads the TTL), so a packet with TTL 1
-// and no route is NoRoute; we do the same (ADR-0012). It matters for the
-// ICMP error the router will send.
+// and no route is NoRoute; we do the same (ADR-0012). It decides which ICMP
+// error the sender gets: network unreachable, not time exceeded.
+//
+// The errors follow the rules of host.hpp: never about an ICMP error, a
+// broadcast, or a packet from no single host. Each one is a packet of the
+// router's own, which adds no RouterDecision on the router that sends it.
 //
 // Only the Ethernet header, the TTL and the header checksum change: the IP
 // addresses, the identification, the flags, the options and the data are
@@ -58,7 +64,8 @@
 //
 // The next hop is resolved with ARP on the outgoing interface, exactly as a
 // host does it (host.hpp): the packet waits, three requests one second
-// apart, then NextHopUnreachable. A packet that goes out of the interface it
+// apart, then NextHopUnreachable and an ICMP host unreachable for each
+// packet that was waiting. A packet that goes out of the interface it
 // came in on is forwarded; Linux would also send an ICMP redirect, which
 // version 1 leaves out (ADR-0012). There is no processing delay: the new
 // frame is handed to the outgoing interface when the old one has arrived.

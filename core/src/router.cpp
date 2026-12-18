@@ -3,6 +3,7 @@
 #include <netsim/checksum.hpp>
 #include <netsim/ethernet.hpp>
 #include <netsim/host.hpp>
+#include <netsim/icmp.hpp>
 #include <netsim/ipv4.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
@@ -179,6 +180,9 @@ std::optional<RouterDecision> router_receive_frame(RouterState& router, const De
     result.destination = header.destination;
     result.ttl_before = header.ttl;
     result.ttl_after = header.ttl;
+    // The packet as it arrived, without the padding of a short frame: it ends at
+    // the total length. What an ICMP error quotes, and what is forwarded.
+    const std::span<const std::uint8_t> original = bytes.first(received.total_length);
 
     // 3. For the router itself, broadcasts included: never forwarded (RFC
     // 1812, 5.3.5; Linux's default bc_forwarding = 0).
@@ -205,6 +209,9 @@ std::optional<RouterDecision> router_receive_frame(RouterState& router, const De
     if (!route.has_value()) {
         result.action = RouterAction::NoRoute;
         ++router.counters.no_route;
+        // Step 4 let through only frames sent to this card: not a link broadcast.
+        host_send_icmp_error(router.endpoint, config, now, original, false,
+                             IcmpTypeDestinationUnreachable, IcmpCodeNetworkUnreachable, actions);
         return result;
     }
     const Ipv4Address next_hop = route->next_hop.value_or(header.destination);
@@ -216,14 +223,13 @@ std::optional<RouterDecision> router_receive_frame(RouterState& router, const De
     if (header.ttl <= 1) {
         result.action = RouterAction::TtlExpired;
         ++router.counters.ttl_expired;
+        host_send_icmp_error(router.endpoint, config, now, original, false, IcmpTypeTimeExceeded,
+                             IcmpCodeTtlExceeded, actions);
         return result;
     }
 
-    // 7. Forward the packet as it arrived, without the padding of a short
-    // frame (it ends at the total length), with one hop less.
-    const std::size_t total_length = received.total_length;
-    std::vector<std::uint8_t> packet(bytes.begin(),
-                                     bytes.begin() + static_cast<std::ptrdiff_t>(total_length));
+    // 7. Forward the packet as it arrived, with one hop less.
+    std::vector<std::uint8_t> packet(original.begin(), original.end());
     decrement_ttl(packet, std::size_t{received.header_length} * 4U);
     result.ttl_after = static_cast<std::uint8_t>(header.ttl - 1U);
     result.action = RouterAction::Forwarded;

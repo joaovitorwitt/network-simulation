@@ -12,7 +12,9 @@
 #include <netsim/sim_time.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <span>
@@ -312,8 +314,10 @@ void receive_icmp(HostState& host, const DeviceConfig& config, SimTime now,
     }
 }
 
+// link_broadcast: the packet came in a frame sent to a broadcast or multicast
+// MAC address.
 void receive_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
-                  std::span<const std::uint8_t> bytes, HostActions& actions) {
+                  std::span<const std::uint8_t> bytes, bool link_broadcast, HostActions& actions) {
     const Result<Ipv4Packet> parsed = parse_ipv4_packet(bytes);
     if (!parsed) {
         ++host.counters.ipv4_invalid;
@@ -330,6 +334,15 @@ void receive_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
         return;
     }
     ++host.counters.ipv4_unknown_protocol;
+    // Linux has TCP and UDP: it would answer with a reset or a port
+    // unreachable, which come with those protocols. Anything else it does not
+    // know, and says so (RFC 1122, 3.2.2.1).
+    if (header.protocol == Ipv4ProtocolTcp || header.protocol == Ipv4ProtocolUdp) {
+        return;
+    }
+    const std::size_t total_length = parsed.value().received.total_length;
+    host_send_icmp_error(host, config, now, bytes.first(total_length), link_broadcast,
+                         IcmpTypeDestinationUnreachable, IcmpCodeProtocolUnreachable, actions);
 }
 
 // --- Timers ---------------------------------------------------------------------
@@ -337,11 +350,21 @@ void receive_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
 // Three requests went unanswered: every waiting packet fails. A packet the
 // device sent is reported as a failure; one a router was forwarding goes back
 // to the simulation by its decision.
+//
+// A forwarded packet also gets an ICMP host unreachable back to its sender,
+// one per packet, as Linux sends them (arp_error_report). Linux quotes the
+// packet as it was waiting, with its TTL already decremented, and so do we.
 void give_up(HostState& host, std::vector<Resolution>::iterator resolution,
              const DeviceConfig& config, SimTime now, HostActions& actions) {
-    for (const WaitingPacket& waiting : resolution->waiting) {
+    // Taken out first: sending an error can start a new resolution, which
+    // would move the others in the vector.
+    const std::deque<WaitingPacket> all_waiting = std::move(resolution->waiting);
+    host.resolutions.erase(resolution);
+    for (const WaitingPacket& waiting : all_waiting) {
         if (waiting.decision.has_value()) {
             actions.unreachable_forwards.push_back(*waiting.decision);
+            host_send_icmp_error(host, config, now, waiting.packet, false,
+                                 IcmpTypeDestinationUnreachable, IcmpCodeHostUnreachable, actions);
             continue;
         }
         const std::vector<std::uint8_t>& packet = waiting.packet;
@@ -359,7 +382,6 @@ void give_up(HostState& host, std::vector<Resolution>::iterator resolution,
         failure.reason = SendFailureReason::HostUnreachable;
         report_failure(host, std::move(failure), actions);
     }
-    host.resolutions.erase(resolution);
 }
 
 void on_retry(HostState& host, const DeviceConfig& config, SimTime now, const ArpRetryTimer& timer,
@@ -422,6 +444,7 @@ void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
     Ipv4Header header;
     header.identification = host.next_identification;
     header.dont_fragment = packet.dont_fragment;
+    header.dscp_ecn = packet.dscp_ecn;
     header.ttl = packet.ttl;
     header.protocol = packet.protocol;
     header.source = source;
@@ -470,6 +493,80 @@ void host_send_to_next_hop(HostState& host, const DeviceConfig& config, SimTime 
     send_arp_request(*it, config, now, actions);
 }
 
+bool may_send_icmp_error(const DeviceConfig& config, std::span<const std::uint8_t> packet,
+                         bool link_broadcast) {
+    constexpr Ipv4Prefix Multicast{Ipv4Address{0xE000'0000U}, 4}; // 224.0.0.0/4
+    constexpr Ipv4Prefix Loopback{Ipv4Address{0x7F00'0000U}, 8};  // 127.0.0.0/8
+    constexpr Ipv4Address LimitedBroadcast{0xFFFF'FFFFU};
+
+    const Result<Ipv4Packet> parsed = parse_ipv4_packet(packet);
+    if (!parsed || link_broadcast) {
+        return false;
+    }
+    const Ipv4Header& header = parsed.value().received.header;
+    if (header.fragment_offset != 0) {
+        return false;
+    }
+    // About an ICMP error, or a message whose type cannot be read: Linux
+    // gives up on both.
+    if (header.protocol == Ipv4ProtocolIcmp) {
+        const std::span<const std::uint8_t> icmp = parsed.value().payload;
+        if (icmp.empty() || is_icmp_error_type(icmp[0])) {
+            return false;
+        }
+    }
+    // Sent to many: the limited broadcast, a subnet's broadcast or a group.
+    // is_for_host() is true for an own address too, which is fine.
+    if (contains(Multicast, header.destination) ||
+        (is_for_host(config, header.destination) && !is_own_address(config, header.destination))) {
+        return false;
+    }
+    // From no single host.
+    const Ipv4Address source = header.source;
+    if (source == Ipv4Address{} || source == LimitedBroadcast || contains(Loopback, source) ||
+        contains(Multicast, source)) {
+        return false;
+    }
+    return !is_for_host(config, source) || is_own_address(config, source);
+}
+
+bool host_send_icmp_error(HostState& host, const DeviceConfig& config, SimTime now,
+                          std::span<const std::uint8_t> packet, bool link_broadcast,
+                          std::uint8_t type, std::uint8_t code, HostActions& actions) {
+    if (!may_send_icmp_error(config, packet, link_broadcast)) {
+        return false;
+    }
+    const Result<Ipv4Packet> parsed = parse_ipv4_packet(packet);
+    if (!parsed) {
+        return false; // cannot happen: may_send_icmp_error() parsed it
+    }
+    const ReceivedIpv4Header& received = parsed.value().received;
+    IcmpError error;
+    error.type = type;
+    error.code = code;
+    error.quoted = packet.first(received.total_length); // without padding
+    const std::vector<std::uint8_t> message = build_icmp_error(error);
+
+    // Linux keeps the original's TOS bits (RT_TOS, mask 0x1e) under the
+    // precedence bits 110 of "internetwork control".
+    constexpr unsigned InternetworkControl = 0xC0U;
+    constexpr unsigned TosBits = 0x1EU;
+
+    OutgoingIpv4 outgoing;
+    outgoing.destination = received.header.source;
+    outgoing.protocol = Ipv4ProtocolIcmp;
+    outgoing.ttl = Ipv4DefaultTtl;
+    outgoing.dscp_ecn =
+        static_cast<std::uint8_t>(InternetworkControl | (received.header.dscp_ecn & TosBits));
+    if (is_own_address(config, received.header.destination)) {
+        outgoing.source = received.header.destination;
+    }
+    outgoing.payload = message;
+    ++host.counters.icmp_errors_sent;
+    host_send_ipv4(host, config, now, outgoing, actions);
+    return true;
+}
+
 void host_receive_frame(HostState& host, const DeviceConfig& config, SimTime now,
                         std::uint32_t interface_index, std::span<const std::uint8_t> frame,
                         HostActions& actions) {
@@ -481,7 +578,8 @@ void host_receive_frame(HostState& host, const DeviceConfig& config, SimTime now
     if (ethernet.header.ether_type == EtherTypeArp) {
         receive_arp(host, config, now, interface_index, ethernet.payload, actions);
     } else if (ethernet.header.ether_type == EtherTypeIpv4) {
-        receive_ipv4(host, config, now, ethernet.payload, actions);
+        receive_ipv4(host, config, now, ethernet.payload, is_multicast(ethernet.header.destination),
+                     actions);
     }
     // Other EtherTypes (such as test frames) have no protocol here.
 }
@@ -497,7 +595,7 @@ void host_timer(HostState& host, const DeviceConfig& config, SimTime now, const 
     } else if (const auto* timeout = std::get_if<PingTimeoutTimer>(&timer)) {
         ping_on_timeout(host, now, *timeout);
     } else if (const auto* local = std::get_if<LocalDelivery>(&timer)) {
-        receive_ipv4(host, config, now, local->packet, actions);
+        receive_ipv4(host, config, now, local->packet, false, actions);
     }
 }
 
