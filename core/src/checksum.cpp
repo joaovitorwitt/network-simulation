@@ -35,4 +35,19 @@ std::uint16_t internet_checksum(std::span<const std::uint8_t> data) {
     return static_cast<std::uint16_t>(~sum);
 }
 
+std::uint16_t update_internet_checksum(std::uint16_t checksum, std::uint16_t old_word,
+                                       std::uint16_t new_word) {
+    // ~HC is the ones' complement sum of all the data (HC is its complement).
+    // Adding ~m takes m out of that sum (ones' complement subtraction) and
+    // adding m' puts the new word in. Then fold the carries, as above, and
+    // complement again. The masks keep each term to 16 bits: ~ on a
+    // std::uint32_t sets the upper bits too.
+    std::uint32_t sum = (~std::uint32_t{checksum} & 0xFFFFU) +
+                        (~std::uint32_t{old_word} & 0xFFFFU) + std::uint32_t{new_word};
+    while ((sum >> 16U) != 0U) {
+        sum = (sum & 0xFFFFU) + (sum >> 16U);
+    }
+    return static_cast<std::uint16_t>(~sum);
+}
+
 } // namespace netsim

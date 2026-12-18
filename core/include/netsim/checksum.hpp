@@ -27,4 +27,18 @@ namespace netsim {
 // 0xFFFF.
 [[nodiscard]] std::uint16_t internet_checksum(std::span<const std::uint8_t> data);
 
+// The new checksum after one 16-bit word of the data changes from `old_word`
+// to `new_word`, without reading the rest of the data (RFC 1624, equation 3):
+//
+//     HC' = ~(~HC + ~m + m')
+//
+// where HC is the old checksum, m the old word and m' the new one, added in
+// ones' complement. A router uses it when it decrements the TTL: the word at
+// offset 8 of the IPv4 header holds the TTL and the protocol. The result is
+// exactly what internet_checksum() gives over the changed data. The older
+// formula of RFC 1141, ~(HC + m - m'), gives 0xFFFF where the true checksum
+// is 0x0000 (RFC 1624, section 4).
+[[nodiscard]] std::uint16_t update_internet_checksum(std::uint16_t checksum, std::uint16_t old_word,
+                                                     std::uint16_t new_word);
+
 } // namespace netsim
