@@ -38,6 +38,7 @@ add_executable(netsim_tests
     core/ping_test.cpp
     core/ping_text_test.cpp
     core/result_test.cpp
+    core/router_test.cpp
     core/sim_time_test.cpp
     core/simulation_test.cpp
     core/switch_loop_test.cpp

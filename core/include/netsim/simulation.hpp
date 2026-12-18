@@ -40,6 +40,7 @@
 #include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/switch.hpp>
 
@@ -77,7 +78,8 @@ struct SendIpv4Packet {
 };
 
 // Something a user does during a run. StartPing is in ping.hpp. Every command
-// is done by a host: switches send no frames of their own (switch.hpp).
+// is done by a host: switches send no frames of their own (switch.hpp), and
+// routers only answer (router.hpp).
 using Command = std::variant<SendTestFrame, SendIpv4Packet, StartPing>;
 
 // --- The record ---------------------------------------------------------------
@@ -203,7 +205,7 @@ struct DeviceState {
     // What the device remembers, by its kind. A variant holds exactly one of
     // them, so a switch cannot have an ARP cache by mistake, and
     // std::get_if says which one it is.
-    std::variant<HostState, SwitchState> state;
+    std::variant<HostState, SwitchState, RouterState> state;
 };
 
 } // namespace detail
@@ -226,7 +228,7 @@ struct Simulation {
 
 // Schedules a command to run at `time`. Fails when `time` is before the current
 // time, when the device or the interface does not exist, when the device is
-// not a host (switches send nothing of their own), or when the payload
+// not a host (switches and routers take no commands), or when the payload
 // is too long: 1500 bytes for a test frame, 1480 for an IPv4 packet. A ping is
 // also refused for the reasons in ping.hpp. Whether a packet can reach its
 // destination is only known when it runs.
@@ -267,14 +269,14 @@ bool step(Simulation& simulation);
 // valid until the simulation changes.
 [[nodiscard]] std::span<const SendFailure> send_failures(const Simulation& simulation);
 
-// A host's ARP cache, sorted by interface and then by address, for the editor
-// to show. Empty when the device is not in the network or is not a host. The
-// span is valid until the simulation changes.
+// The ARP cache of a host or a router, sorted by interface and then by
+// address, for the editor to show. Empty when the device is not in the network
+// or is a switch. The span is valid until the simulation changes.
 [[nodiscard]] std::optional<std::span<const ArpEntry>> arp_cache(const Simulation& simulation,
                                                                  DeviceId device);
 
-// What a host counted. Empty when the device is not in the network or is not
-// a host.
+// What a host or a router counted as an endpoint. Empty when the device is not
+// in the network or is a switch.
 [[nodiscard]] std::optional<HostCounters> host_counters(const Simulation& simulation,
                                                         DeviceId device);
 
