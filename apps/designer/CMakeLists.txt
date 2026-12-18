@@ -8,6 +8,7 @@ add_library(designer_logic STATIC
     src/cable_tool.cpp
     src/canvas_view.cpp
     src/document_file.cpp
+    src/edit_history.cpp
     src/frame_inspector.cpp
     src/live_tables.cpp
     src/properties.cpp
@@ -26,6 +27,7 @@ netsim_set_project_options(designer_logic)
 add_executable(netsim_designer
     src/app.cpp
     src/canvas_panel.cpp
+    src/edit_menu.cpp
     src/file_menu.cpp
     src/frames_panel.cpp
     src/properties_panel.cpp

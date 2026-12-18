@@ -16,6 +16,7 @@
 #include <string>
 
 #include "canvas_panel.hpp"
+#include "edit_menu.hpp"
 #include "file_menu.hpp"
 #include "frames_panel.hpp"
 #include "live_tables.hpp"
@@ -101,6 +102,10 @@ void draw_menu_bar(App& app) {
     }
     if (ImGui::BeginMenu("File")) {
         draw_file_menu_items(app);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        draw_edit_menu_items(app);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -215,8 +220,11 @@ void draw_interface(App& app) {
                       engine::debug_ui::monospace_font(*app.ui));
     draw_ping_panel(PingPanel, app.document, app.run, app.run_panel, app.status);
 
-    // Last: the question and error windows go on top of the panels.
+    // The question and error windows go on top of the panels.
     update_file_commands(app);
+    // Last: every panel has made this frame's change, and an opened design
+    // has reset the history.
+    update_edit_history(app);
 }
 
 } // namespace

@@ -292,6 +292,7 @@ if(TARGET designer_logic)
         designer/cable_tool_test.cpp
         designer/canvas_view_test.cpp
         designer/document_file_test.cpp
+        designer/edit_history_test.cpp
         designer/frame_inspector_test.cpp
         designer/live_tables_test.cpp
         designer/properties_test.cpp
