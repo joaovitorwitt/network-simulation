@@ -324,8 +324,12 @@ TEST_CASE("Decrementing the TTL incrementally gives the recomputed checksum", "[
     };
     std::vector<Header> headers{
         {1, IpA, IpB, netsim::Ipv4ProtocolIcmp},
-        {0xFFFF, make_ipv4_address(255, 255, 255, 254), make_ipv4_address(255, 255, 255, 255),
-         0xFF},
+        {
+            0xFFFF,
+            make_ipv4_address(255, 255, 255, 254),
+            make_ipv4_address(255, 255, 255, 255),
+            0xFF,
+        },
         {0, make_ipv4_address(0, 0, 0, 1), make_ipv4_address(0, 0, 0, 0), 0},
     };
     // A header whose checksum is exactly 0x0000 at TTL 128, so the loop below

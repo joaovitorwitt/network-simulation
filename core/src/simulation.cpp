@@ -165,7 +165,7 @@ void record_next_hop_unreachable(Simulation& simulation, std::size_t device,
     if (!known) {
         return;
     }
-    RouterDecision unreachable = simulation.router_decisions[decision];
+    RouterDecision unreachable = simulation.router_decisions[static_cast<std::size_t>(decision)];
     unreachable.time = current_time(simulation.events);
     unreachable.action = RouterAction::NextHopUnreachable;
     simulation.router_decisions.push_back(unreachable);
