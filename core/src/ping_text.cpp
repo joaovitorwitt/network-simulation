@@ -1,3 +1,4 @@
+#include <netsim/icmp.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
@@ -121,6 +122,33 @@ std::uint64_t reply_microseconds(const PingProbe& probe) {
     return round_trip_time(probe).value_or(0) / Microsecond;
 }
 
+// What iputils' pr_icmph() prints for a destination unreachable code.
+std::string unreachable_text(std::uint8_t code) {
+    switch (code) {
+        case IcmpCodeNetworkUnreachable:
+            return "Destination Net Unreachable";
+        case IcmpCodeHostUnreachable:
+            return "Destination Host Unreachable";
+        case IcmpCodeProtocolUnreachable:
+            return "Destination Protocol Unreachable";
+        case IcmpCodePortUnreachable:
+            return "Destination Port Unreachable";
+        default:
+            return "Dest Unreachable, Bad Code: " + std::to_string(code);
+    }
+}
+
+// "From 192.0.2.254 icmp_seq=1 Time to live exceeded\n": a line about an error,
+// whether it came in a message or the host made it up itself (ARP failed).
+std::string error_line(const std::string& from, std::uint16_t sequence, const std::string& what) {
+    return "From " + from + " icmp_seq=" + std::to_string(sequence) + " " + what + "\n";
+}
+
+// Who sent the error a probe got, as text; the destination if somehow unknown.
+std::string error_from(const PingProbe& probe, const std::string& fallback) {
+    return probe.error_source.has_value() ? to_string(*probe.error_source) : fallback;
+}
+
 } // namespace
 
 std::optional<Ipv4Address> ping_source_address(const DeviceConfig& device,
@@ -147,19 +175,26 @@ std::string ping_lines(const PingRun& run, const std::optional<Ipv4Address>& sou
             "(" + std::to_string(run.data_size + 28) + ") bytes of data.\n";
 
     for (const PingProbe& probe : run.probes) {
-        const std::string sequence = std::to_string(probe.sequence);
         switch (probe.outcome) {
             case PingOutcome::Reply:
                 text += std::to_string(run.data_size + 8);
                 text += " bytes from " + destination;
-                text += ": icmp_seq=" + sequence;
+                text += ": icmp_seq=" + std::to_string(probe.sequence);
                 text += " ttl=" + std::to_string(probe.reply_ttl);
                 text += " time=" + reply_time(reply_microseconds(probe)) + "\n";
                 break;
             case PingOutcome::HostUnreachable:
-                text += "From ";
-                text += source_address.has_value() ? to_string(*source_address) : destination;
-                text += " icmp_seq=" + sequence + " Destination Host Unreachable\n";
+                text += error_line(source_address.has_value() ? to_string(*source_address)
+                                                              : destination,
+                                   probe.sequence, unreachable_text(IcmpCodeHostUnreachable));
+                break;
+            case PingOutcome::TimeExceeded:
+                text += error_line(error_from(probe, destination), probe.sequence,
+                                   "Time to live exceeded");
+                break;
+            case PingOutcome::DestinationUnreachable:
+                text += error_line(error_from(probe, destination), probe.sequence,
+                                   unreachable_text(probe.error_code));
                 break;
             case PingOutcome::NetworkUnreachable:
                 text += "ping: sendmsg: Network is unreachable\n";
@@ -182,6 +217,8 @@ std::string ping_statistics(const PingRun& run) {
         if (probe.outcome == PingOutcome::Reply) {
             times_us.push_back(reply_microseconds(probe));
         } else if (probe.outcome == PingOutcome::HostUnreachable ||
+                   probe.outcome == PingOutcome::TimeExceeded ||
+                   probe.outcome == PingOutcome::DestinationUnreachable ||
                    probe.outcome == PingOutcome::NetworkUnreachable) {
             errors += 1;
         }

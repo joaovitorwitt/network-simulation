@@ -290,6 +290,9 @@ void ping_on_timeout(HostState& host, SimTime now, const PingTimeoutTimer& timer
 void ping_echo_reply(HostState& host, SimTime now, const IcmpEcho& reply, std::uint8_t ttl);
 // A packet the host could not send; it may be one of its pings' requests.
 void ping_send_failed(HostState& host, const SendFailure& failure);
+// An ICMP error that reached the host, from `source`: it may be about one of its pings'
+// requests. Type 3 (destination unreachable) or 11 (time exceeded).
+void ping_icmp_error(HostState& host, SimTime now, Ipv4Address source, const IcmpError& error);
 
 } // namespace detail
 

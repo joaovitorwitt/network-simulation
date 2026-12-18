@@ -110,3 +110,60 @@ TEST_CASE("ping results follow Linux's ping", "[ping]") {
             text.ends_with("1 packets transmitted, 0 received, 100% packet loss, time 10000ms\n"));
     }
 }
+
+namespace {
+
+PingProbe error_probe(std::uint16_t sequence, netsim::SimTime sent, PingOutcome outcome,
+                      Ipv4Address from, std::uint8_t code) {
+    PingProbe probe;
+    probe.sequence = sequence;
+    probe.sent_time = sent;
+    probe.outcome = outcome;
+    probe.outcome_time = sent + (2 * netsim::Millisecond);
+    probe.error_source = from;
+    probe.error_code = code;
+    return probe;
+}
+
+constexpr Ipv4Address RouterAddress = netsim::make_ipv4_address(192, 168, 1, 1);
+
+} // namespace
+
+TEST_CASE("ping prints ICMP errors as iputils does", "[ping]") {
+    using netsim::Second;
+    const PingRun run = ping_run({
+        error_probe(1, 0, PingOutcome::TimeExceeded, RouterAddress, 0),
+        error_probe(2, 1 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 0),
+        error_probe(3, 2 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 1),
+        error_probe(4, 3 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 2),
+        error_probe(5, 4 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 3),
+        error_probe(6, 5 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 13),
+    });
+    CHECK(netsim::ping_lines(run, Pc1Address) ==
+          "PING 192.168.1.20 (192.168.1.20) 56(84) bytes of data.\n"
+          "From 192.168.1.1 icmp_seq=1 Time to live exceeded\n"
+          "From 192.168.1.1 icmp_seq=2 Destination Net Unreachable\n"
+          "From 192.168.1.1 icmp_seq=3 Destination Host Unreachable\n"
+          "From 192.168.1.1 icmp_seq=4 Destination Protocol Unreachable\n"
+          "From 192.168.1.1 icmp_seq=5 Destination Port Unreachable\n"
+          "From 192.168.1.1 icmp_seq=6 Dest Unreachable, Bad Code: 13\n");
+}
+
+TEST_CASE("the summary counts errors apart from replies and losses", "[ping]") {
+    using netsim::Microsecond;
+    using netsim::Second;
+    PingProbe local = error_probe(4, 3 * Second, PingOutcome::HostUnreachable, Pc1Address, 0);
+    local.error_source.reset();
+    const PingRun run = ping_run({
+        reply(1, 0, 500 * Microsecond),
+        error_probe(2, 1 * Second, PingOutcome::TimeExceeded, RouterAddress, 0),
+        no_reply(3, 2 * Second),
+        local,
+        error_probe(5, 4 * Second, PingOutcome::DestinationUnreachable, RouterAddress, 0),
+    });
+    // 5 sent, 1 received, 3 errors, 4 of 5 lost; the last event, the timeout at
+    // 12 s, ends the run.
+    const std::string statistics = netsim::ping_statistics(run);
+    CHECK(statistics.find("5 packets transmitted, 1 received, +3 errors, 80% packet loss, "
+                          "time 12000ms\n") != std::string::npos);
+}

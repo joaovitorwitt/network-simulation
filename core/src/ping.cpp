@@ -162,6 +162,29 @@ void ping_echo_reply(HostState& host, SimTime now, const IcmpEcho& reply, std::u
     found.probe->reply_ttl = ttl;
 }
 
+void ping_icmp_error(HostState& host, SimTime now, Ipv4Address source, const IcmpError& error) {
+    const Result<QuotedPacket> quoted = read_quoted_packet(error.quoted);
+    if (!quoted) {
+        return;
+    }
+    const QuotedPacket& packet = quoted.value();
+    const std::optional<QuotedEcho>& echo = packet.echo;
+    if (!echo || echo->is_reply) {
+        return; // not about an echo request: a ping sends requests only
+    }
+    const WaitingProbe found = find_waiting(host, echo->identifier, echo->sequence);
+    // The identifier alone is not enough: another ping, or another program,
+    // may have used it. The destination tells them apart.
+    if (found.probe == nullptr || found.run->destination != packet.header.header.destination) {
+        return;
+    }
+    found.probe->outcome = error.type == IcmpTypeTimeExceeded ? PingOutcome::TimeExceeded
+                                                              : PingOutcome::DestinationUnreachable;
+    found.probe->outcome_time = now;
+    found.probe->error_source = source;
+    found.probe->error_code = error.code;
+}
+
 void ping_send_failed(HostState& host, const SendFailure& failure) {
     if (failure.protocol != Ipv4ProtocolIcmp) {
         return;

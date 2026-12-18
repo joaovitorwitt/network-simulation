@@ -303,10 +303,15 @@ void receive_icmp(HostState& host, const DeviceConfig& config, SimTime now,
         return;
     }
     const Result<IcmpEcho> echo = parse_icmp_echo(message.value());
-    if (!echo) {
-        return; // another type: the error messages come in M4
-    }
     const Ipv4Header& header = packet.received.header;
+    if (!echo) {
+        // Destination unreachable and time exceeded: they may answer a ping.
+        const Result<IcmpError> error = parse_icmp_error(message.value());
+        if (error) {
+            ping_icmp_error(host, now, header.source, error.value());
+        }
+        return;
+    }
     if (echo.value().is_reply) {
         ping_echo_reply(host, now, echo.value(), header.ttl);
     } else {
