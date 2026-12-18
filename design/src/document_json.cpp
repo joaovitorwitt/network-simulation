@@ -89,9 +89,12 @@ std::string_view kind_name(DeviceKind kind) {
             return HostKindName;
         case DeviceKind::Switch:
             return SwitchKindName;
+        case DeviceKind::Router:
+            break; // designs learn routers in #92
     }
-    // Not a DeviceKind value (a bug elsewhere). The file then reads back as a
-    // host, which is not the same document, so document_to_json refuses it.
+    // A router, or not a DeviceKind value (a bug elsewhere). The file then reads
+    // back as a host, which is not the same document, so document_to_json
+    // refuses it.
     return HostKindName;
 }
 

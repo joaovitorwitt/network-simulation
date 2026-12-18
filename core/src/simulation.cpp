@@ -8,6 +8,7 @@
 #include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -54,14 +55,23 @@ std::optional<std::size_t> find_device(const NetworkConfig& config, DeviceId id)
     return std::nullopt;
 }
 
-// The state of a host, or nullptr when the device is not one. Commands and
-// host timers are only ever scheduled for hosts (schedule_command).
+// The endpoint state of a host or a router (whose ARP caches, counters and
+// timers are a host's, router.hpp), or nullptr for a switch. Commands are only
+// ever scheduled for hosts (schedule_command); timers for hosts and routers.
 detail::HostState* host_state(Simulation& simulation, std::size_t device) {
-    return std::get_if<detail::HostState>(&simulation.devices[device].state);
+    detail::DeviceState& state = simulation.devices[device];
+    if (auto* router = std::get_if<detail::RouterState>(&state.state)) {
+        return &router->endpoint;
+    }
+    return std::get_if<detail::HostState>(&state.state);
 }
 
 const detail::HostState* host_state(const Simulation& simulation, std::size_t device) {
-    return std::get_if<detail::HostState>(&simulation.devices[device].state);
+    const detail::DeviceState& state = simulation.devices[device];
+    if (const auto* router = std::get_if<detail::RouterState>(&state.state)) {
+        return &router->endpoint;
+    }
+    return std::get_if<detail::HostState>(&state.state);
 }
 
 Channel& channel_of(Simulation& simulation, std::size_t link, Direction direction) {
@@ -212,7 +222,7 @@ void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
     start_transmission(simulation, sender_free.link, sender_free.direction, std::move(next));
 }
 
-// A whole frame has reached a host. Its card reads the destination address
+// A whole frame has reached a host or a router. Its card reads the destination address
 // and keeps the frame or ignores it, as a real card does in hardware (Kurose
 // and Ross, 8th ed., 6.4.1).
 void host_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size_t device,
@@ -302,6 +312,7 @@ void handle(Simulation& simulation, const ArrivalEvent& arrival) {
 
     switch (simulation.config.devices[device].kind) {
         case DeviceKind::Host:
+        case DeviceKind::Router: // an endpoint for now: forwarding comes next
             host_arrival(simulation, arrival, device, receiver.interface_index);
             return;
         case DeviceKind::Switch:
@@ -329,16 +340,21 @@ void process_next(Simulation& simulation) {
 }
 
 // The index of the device that is to carry out a command: it must exist and
-// be a host, since switches send nothing of their own.
+// be a host, since switches send nothing of their own and routers only answer.
 Result<std::size_t> host_index(const Simulation& simulation, DeviceId id) {
     const std::optional<std::size_t> device = find_device(simulation.config, id);
     if (!device) {
         return Error{"device " + std::to_string(id.value) + " does not exist"};
     }
-    if (simulation.config.devices[*device].kind != DeviceKind::Host) {
-        const std::string message = "device " + std::to_string(id.value) +
-                                    " is a switch: switches send no frames of their own";
-        return Error{message};
+    switch (simulation.config.devices[*device].kind) {
+        case DeviceKind::Host:
+            break;
+        case DeviceKind::Switch:
+            return Error{"device " + std::to_string(id.value) +
+                         " is a switch: switches send no frames of their own"};
+        case DeviceKind::Router:
+            return Error{"device " + std::to_string(id.value) +
+                         " is a router: routers take no commands, they only answer"};
     }
     return *device;
 }
@@ -452,6 +468,8 @@ Result<Simulation> create_simulation(const NetworkConfig& config) {
         simulation.devices[i].attachments.resize(config.devices[i].interfaces.size());
         if (config.devices[i].kind == DeviceKind::Switch) {
             simulation.devices[i].state = detail::SwitchState{};
+        } else if (config.devices[i].kind == DeviceKind::Router) {
+            simulation.devices[i].state = detail::RouterState{};
         }
     }
     simulation.links.resize(config.links.size());
@@ -572,7 +590,8 @@ std::optional<std::span<const PingRun>> ping_runs(const Simulation& simulation, 
     if (!index.has_value()) {
         return std::nullopt;
     }
-    const detail::HostState* host = host_state(simulation, *index);
+    // Hosts only: a router runs no pings.
+    const auto* host = std::get_if<detail::HostState>(&simulation.devices[*index].state);
     if (host == nullptr) {
         return std::nullopt;
     }

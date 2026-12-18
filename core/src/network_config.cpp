@@ -154,6 +154,123 @@ void check_switch_gateway(const DeviceConfig& device, std::vector<Problem>& prob
     }
 }
 
+// A router works at the network layer (Kurose and Ross, 8th ed., 4.1.1): it
+// routes with static routes, never with a default gateway.
+void check_router_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
+    if (device.default_gateway.has_value()) {
+        add_device_problem(problems, ProblemKind::RouterDefaultGateway, Severity::Error, device.id,
+                           describe_device(device) +
+                               ": a router has no default gateway; give it a route to 0.0.0.0/0");
+    }
+}
+
+// The interface's IPv4 settings when they have no problem of their own, or
+// nullptr. Only these take part in the checks that compare subnets.
+const Ipv4Prefix* sound_ipv4(const InterfaceConfig& interface) {
+    if (!interface.ipv4.has_value() || ipv4_address_fault(*interface.ipv4).has_value()) {
+        return nullptr;
+    }
+    return &*interface.ipv4;
+}
+
+// Two subnets overlap when the shorter prefix contains the other: then some
+// addresses (all of the longer one) are in both.
+bool subnets_overlap(const Ipv4Prefix& a, const Ipv4Prefix& b) {
+    const std::uint8_t shorter = std::min(a.length, b.length);
+    return contains(Ipv4Prefix{a.address, shorter}, b.address);
+}
+
+// Each interface is compared with the earlier ones; the later one of a pair
+// gets the problem, once, for the first earlier interface it overlaps.
+void check_router_subnets(const DeviceConfig& device, std::vector<Problem>& problems) {
+    for (std::size_t j = 1; j < device.interfaces.size(); ++j) {
+        const Ipv4Prefix* later = sound_ipv4(device.interfaces[j]);
+        if (later == nullptr) {
+            continue;
+        }
+        for (std::size_t i = 0; i < j; ++i) {
+            const Ipv4Prefix* earlier = sound_ipv4(device.interfaces[i]);
+            if (earlier == nullptr || !subnets_overlap(*earlier, *later)) {
+                continue;
+            }
+            std::string message =
+                describe_interface(device, j) + ": " + to_string(*later) + " overlaps " +
+                describe_interface(device, i) + " " + to_string(*earlier) +
+                ": Linux accepts it, but then a packet for an address in both subnets could leave "
+                "by either interface, and the routing table cannot say which one is meant";
+            add_device_problem(problems, ProblemKind::OverlappingRouterSubnets, Severity::Error,
+                               device.id, std::move(message));
+            break;
+        }
+    }
+}
+
+// What is wrong with the next hop of a route, if anything. It must be reached
+// directly, on the subnet of an interface, and not be the router itself:
+// Linux refuses both with "Nexthop has invalid gateway".
+const char* next_hop_fault(const DeviceConfig& device, Ipv4Address next_hop) {
+    bool connected = false;
+    for (const InterfaceConfig& interface : device.interfaces) {
+        const Ipv4Prefix* ipv4 = sound_ipv4(interface);
+        if (ipv4 == nullptr) {
+            continue;
+        }
+        if (ipv4->address == next_hop) {
+            return "is one of the router's own addresses";
+        }
+        connected = connected || contains(*ipv4, next_hop);
+    }
+    return connected ? nullptr : "is not on the subnet of any of its interfaces";
+}
+
+void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
+    if (device.routes.empty()) {
+        return;
+    }
+    if (device.kind != DeviceKind::Router) {
+        const char* why = device.kind == DeviceKind::Switch
+                              ? ": a switch has no static routes"
+                              : ": a host has no static routes; give it a default gateway";
+        add_device_problem(problems, ProblemKind::RoutesNotOnRouter, Severity::Error, device.id,
+                           describe_device(device) + why);
+        return;
+    }
+    // (address, length) -> the first route with that destination.
+    std::map<std::pair<Ipv4Address, std::uint8_t>, std::size_t> first_with_prefix;
+    for (std::size_t k = 0; k < device.routes.size(); ++k) {
+        const RouteConfig& route = device.routes[k];
+        const std::string where = describe_device(device) + " route " + std::to_string(k) + " (" +
+                                  to_string(route.destination) + " via " +
+                                  to_string(route.next_hop) + ")";
+        if (route.destination.length > Ipv4MaxPrefixLength) {
+            add_device_problem(problems, ProblemKind::Ipv4PrefixTooLong, Severity::Error, device.id,
+                               where + ": the prefix length is more than 32");
+            continue;
+        }
+        if (route.destination.address != network_address(route.destination)) {
+            // ip route says "Invalid prefix for given prefix length".
+            std::string message = where + ": the destination has host bits set; the subnet is " +
+                                  to_string(network_address(route.destination)) + "/" +
+                                  std::to_string(unsigned{route.destination.length});
+            add_device_problem(problems, ProblemKind::RoutePrefixHostBits, Severity::Error,
+                               device.id, std::move(message));
+            continue;
+        }
+        const std::pair key{route.destination.address, route.destination.length};
+        if (const auto [it, inserted] = first_with_prefix.emplace(key, k); !inserted) {
+            std::string message = where + ": route " + std::to_string(it->second) +
+                                  " already has the destination " + to_string(route.destination);
+            add_device_problem(problems, ProblemKind::DuplicateRoutePrefix, Severity::Error,
+                               device.id, std::move(message));
+            continue;
+        }
+        if (const char* fault = next_hop_fault(device, route.next_hop)) {
+            add_device_problem(problems, ProblemKind::RouteNextHopNotConnected, Severity::Error,
+                               device.id, where + ": the next hop " + fault);
+        }
+    }
+}
+
 // Everything known after the device pass that the link pass needs. std::map,
 // not std::unordered_map: lookups only, but the rule is simpler to keep when
 // no unordered container exists at all (ADR-0003).
@@ -216,13 +333,26 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
                 } else {
                     check_ipv4_address(device, *ipv4, where, first_with_ipv4, problems);
                 }
+            } else if (device.kind == DeviceKind::Router) {
+                add_device_problem(problems, ProblemKind::RouterInterfaceWithoutIpv4,
+                                   Severity::Warning, device.id,
+                                   where + ": a router interface without an IPv4 address cannot "
+                                           "route");
             }
         }
-        if (device.kind == DeviceKind::Switch) {
-            check_switch_gateway(device, problems);
-        } else {
-            check_gateway(device, problems);
+        switch (device.kind) {
+            case DeviceKind::Host:
+                check_gateway(device, problems);
+                break;
+            case DeviceKind::Switch:
+                check_switch_gateway(device, problems);
+                break;
+            case DeviceKind::Router:
+                check_router_subnets(device, problems);
+                check_router_gateway(device, problems);
+                break;
         }
+        check_routes(device, problems);
     }
 }
 

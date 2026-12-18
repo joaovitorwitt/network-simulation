@@ -37,6 +37,7 @@ float exit_parameter(engine::math::Vec2 size, engine::math::Vec2 delta) {
 engine::math::Vec2 device_size(DeviceKind kind) {
     switch (kind) {
         case DeviceKind::Host:
+        case DeviceKind::Router: // drawn as a host until the editor knows routers (#93)
             break;
         case DeviceKind::Switch:
             return engine::math::Vec2{SwitchWidth, SwitchHeight};

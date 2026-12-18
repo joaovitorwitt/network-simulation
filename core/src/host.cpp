@@ -8,6 +8,7 @@
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 
 #include <algorithm>
@@ -78,7 +79,21 @@ std::optional<std::uint32_t> interface_for(const DeviceConfig& config, Ipv4Addre
     return std::nullopt;
 }
 
+// A router looks the destination up in its routing table instead
+// (router.hpp): the longest matching prefix, and for a static route its next
+// hop rather than the destination.
+std::optional<NextHop> router_next_hop(const DeviceConfig& config, Ipv4Address destination) {
+    const std::optional<Route> route = lookup_route(routing_table(config), destination);
+    if (!route.has_value()) {
+        return std::nullopt;
+    }
+    return NextHop{route->interface_index, route->next_hop.value_or(destination)};
+}
+
 std::optional<NextHop> next_hop(const DeviceConfig& config, Ipv4Address destination) {
+    if (config.kind == DeviceKind::Router) {
+        return router_next_hop(config, destination);
+    }
     if (const std::optional<std::uint32_t> direct = interface_for(config, destination)) {
         return NextHop{*direct, destination};
     }
@@ -212,6 +227,11 @@ void learn(HostState& host, SimTime now, const DeviceConfig& config, std::uint32
 //
 // Updating and adding both come down to learn(). A sender address of 0.0.0.0
 // (an "ARP probe", RFC 5227) is not learned: it belongs to no one yet.
+//
+// "My" protocol address is the receiving interface's for a host. A router
+// answers for any of its addresses on any interface, as Linux does with its
+// default arp_ignore = 0 (router.hpp); the reply always carries the MAC
+// address of the interface the request came in on.
 void receive_arp(HostState& host, const DeviceConfig& config, SimTime now,
                  std::uint32_t interface_index, std::span<const std::uint8_t> payload,
                  HostActions& actions) {
@@ -221,7 +241,9 @@ void receive_arp(HostState& host, const DeviceConfig& config, SimTime now,
     }
     const ArpPacket& arp = parsed.value();
     const Ipv4Prefix* own = interface_ipv4(config, interface_index);
-    const bool for_us = own != nullptr && arp.target_ip == own->address;
+    const bool for_us = config.kind == DeviceKind::Router
+                            ? is_own_address(config, arp.target_ip)
+                            : own != nullptr && arp.target_ip == own->address;
     const bool known = find_item(host.arp_cache, interface_index, arp.sender_ip) != nullptr;
 
     if (arp.sender_ip != Ipv4Address{} && (known || for_us)) {
@@ -231,7 +253,8 @@ void receive_arp(HostState& host, const DeviceConfig& config, SimTime now,
         return;
     }
     const MacAddress& own_mac = config.interfaces[interface_index].mac;
-    const ArpPacket reply{ArpOperationReply, own_mac, own->address, arp.sender_mac, arp.sender_ip};
+    // For a host, target_ip is the interface's own address.
+    const ArpPacket reply{ArpOperationReply, own_mac, arp.target_ip, arp.sender_mac, arp.sender_ip};
     send_frame(config, interface_index, arp.sender_mac, EtherTypeArp, build_arp_packet(reply),
                actions);
 }

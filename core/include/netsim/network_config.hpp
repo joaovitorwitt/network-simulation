@@ -51,10 +51,11 @@ struct LinkId {
     friend constexpr auto operator<=>(const LinkId&, const LinkId&) = default;
 };
 
-// What a device is. Routers come in M4.
+// What a device is.
 enum class DeviceKind : std::uint8_t {
     Host,   // a computer: it has IPv4 addresses, sends and receives (host.hpp)
     Switch, // joins cables into one network and passes frames on (switch.hpp)
+    Router, // joins subnets and passes packets between them (router.hpp)
 };
 
 // One network interface of a device: a port with its own MAC address and, if
@@ -68,14 +69,28 @@ struct InterfaceConfig {
     friend bool operator==(const InterfaceConfig&, const InterfaceConfig&) = default;
 };
 
+// A static route of a router: packets for `destination` go to the router at
+// `next_hop`, as `ip route add 198.51.100.0/24 via 192.0.2.254` does on Linux.
+// The default route is 0.0.0.0/0. The next hop must be on the subnet of one of
+// the router's interfaces, and the packet leaves by that interface.
+struct RouteConfig {
+    Ipv4Prefix destination; // the host bits must be zero: 198.51.100.0/24
+    Ipv4Address next_hop;
+    friend constexpr bool operator==(const RouteConfig&, const RouteConfig&) = default;
+};
+
 struct DeviceConfig {
     DeviceId id;
     DeviceKind kind = DeviceKind::Host;
     std::string name; // shown to people; should be unique, must not be empty
     std::vector<InterfaceConfig> interfaces;
     // Where to send packets for other subnets (the default route). Empty: the
-    // device reaches only the subnets of its own interfaces.
+    // device reaches only the subnets of its own interfaces. Hosts only: a
+    // router has a 0.0.0.0/0 route instead.
     std::optional<Ipv4Address> default_gateway;
+    // Routers only: the static routes, in the order they were added. The
+    // routes to the subnets of the interfaces are not stored (router.hpp).
+    std::vector<RouteConfig> routes;
     friend bool operator==(const DeviceConfig&, const DeviceConfig&) = default;
 };
 
@@ -141,6 +156,14 @@ enum class ProblemKind : std::uint8_t {
     GatewayOutsideSubnet, // no interface's subnet contains the gateway (a warning)
     SwitchIpv4Address,    // a switch's port has an IPv4 address
     SwitchDefaultGateway, // a switch has a default gateway
+    // Routers and routes
+    RouterInterfaceWithoutIpv4, // a router interface has no IPv4 address (a warning)
+    OverlappingRouterSubnets,   // two interfaces of one router are on overlapping subnets
+    RouterDefaultGateway,       // a router has a default gateway (it uses a 0.0.0.0/0 route)
+    RoutesNotOnRouter,          // a host or a switch has static routes
+    RoutePrefixHostBits,        // a route's destination has host bits set: 192.0.2.1/24
+    DuplicateRoutePrefix,       // an earlier route of the router has the same destination
+    RouteNextHopNotConnected,   // no interface's subnet contains the next hop
     // Links
     DuplicateLinkId,        // an earlier link has the same id
     MissingDevice,          // an end names a device that does not exist
@@ -168,7 +191,8 @@ struct Problem {
 // Checks a network and returns everything wrong with it; an empty vector means
 // it can run. The order is fixed (ADR-0003): device problems first, then link
 // problems, each in the order of the lists. Within one device: its id, its
-// name, then each interface's MAC address and IPv4 address, then the gateway.
+// name, then each interface's MAC address and IPv4 address, then overlapping
+// router subnets, then the gateway, then each static route in order.
 // Within one link: its id, end a, end b, then the use of its interfaces.
 //
 // When two items clash (same id, same name, same MAC address, same IPv4
@@ -184,6 +208,17 @@ struct Problem {
 //
 // A switch works below IP: an IPv4 address on one of its ports, or a default
 // gateway, is an error (and the address is not checked any further).
+//
+// A router (router.hpp) has no default gateway: its default route is a
+// static route to 0.0.0.0/0. An interface of a router without an IPv4 address
+// is a warning, since it cannot route. Two interfaces of one router on
+// overlapping subnets are an error: Linux accepts them, but then two routes
+// match the same addresses and nothing says which interface is meant. Only
+// routers have static routes. A route gets at most one problem, the first of:
+// prefix too long, host bits set, duplicate destination, next hop outside
+// every subnet of the router. The next hop must be on a connected subnet, as
+// Linux requires when no interface is given ("Nexthop has invalid gateway");
+// whether a device answers at that address is not checked here.
 //
 // Loops of switches come last, as warnings: running one is the lesson. With
 // no spanning tree protocol (out of version 1), a broadcast frame that enters
