@@ -22,6 +22,7 @@
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
 #include "document_file.hpp"
+#include "edit_history.hpp"
 #include "frames_panel.hpp"
 #include "properties.hpp"
 #include "run_panel.hpp"
@@ -73,10 +74,11 @@ void show_status(App& app, const std::string& text) {
 }
 
 // Replaces the document and forgets everything the panels remembered about
-// the old one (selection, text being typed, frames, ping choices).
+// the old one (selection, text being typed, frames, ping choices, undo steps).
 void replace_document(App& app, design::Document doc, std::string_view path) {
     app.document = std::move(doc);
     mark_saved(app.file, app.document, path);
+    reset_history(app.history, app.document);
     app.canvas = CanvasState{};
     app.properties = PropertiesState{};
     app.problems = ProblemList{};

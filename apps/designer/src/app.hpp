@@ -20,6 +20,7 @@
 
 #include "canvas_panel.hpp"
 #include "document_file.hpp"
+#include "edit_history.hpp"
 #include "file_menu.hpp"
 #include "frames_panel.hpp"
 #include "live_tables.hpp"
@@ -49,6 +50,8 @@ struct App {
     design::Document document{};
     // The file it is saved in, and the File menu (New, Open, Save, Export).
     DocumentFile file{};
+    // Undo and redo (Edit menu, #74). Starts with the empty document above.
+    EditHistory history{};
     FileMenuState file_menu{};
     CanvasState canvas{};
     // The status bar's text: what the last action did, or why it failed.
