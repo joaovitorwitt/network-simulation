@@ -194,6 +194,8 @@ Each CI configuration has warnings the others lack. The ones met so far:
 - **WebAssembly** (32-bit pointers): indexing a vector with a `uint64_t` gives
   `-Wshorten-64-to-32` (cast to `std::size_t`), and the memory is a fixed 16 MB, so a test
   that builds megabytes of text runs out.
+  `size_t` has 32 bits there, so build the `emscripten` preset locally (from WSL, below)
+  before pushing code that mixes `std::uint64_t` with sizes or indices.
 - A comment line that ends in `\` continues onto the next line (`-Wcomment`): watch ASCII
   diagrams.
 
