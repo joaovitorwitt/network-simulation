@@ -298,6 +298,110 @@ std::optional<RouterDecision> receive_at_r1(Simulation& sim, std::span<const std
     return netsim::detail::router_receive_frame(r1, sim.config.devices[1], 0, 0, frame, 0, actions);
 }
 
+// An ICMP error that crossed a link, read for the checks below.
+struct ErrorView {
+    FrameView frame;
+    std::uint8_t type = 0;
+    std::uint8_t code = 0;
+    std::vector<std::uint8_t> quoted;
+    netsim::SimTime start_time = 0;
+};
+
+// The destination unreachable and time exceeded messages that crossed one
+// link, in order.
+std::vector<ErrorView> errors_on_link(const Simulation& sim, std::uint32_t link) {
+    std::vector<ErrorView> result;
+    for (const Transmission& t : on_link(sim, link)) {
+        if (is_arp(t)) {
+            continue;
+        }
+        ErrorView error;
+        error.frame = view(t);
+        if (error.frame.header.header.protocol != netsim::Ipv4ProtocolIcmp) {
+            continue;
+        }
+        const Result<netsim::IcmpMessage> message = netsim::parse_icmp_message(
+            std::span<const std::uint8_t>{error.frame.ip}.subspan(netsim::Ipv4HeaderSize));
+        REQUIRE(message);
+        const Result<netsim::IcmpError> parsed = netsim::parse_icmp_error(message.value());
+        if (!parsed) {
+            continue;
+        }
+        error.type = parsed.value().type;
+        error.code = parsed.value().code;
+        error.quoted.assign(parsed.value().quoted.begin(), parsed.value().quoted.end());
+        error.start_time = t.start_time;
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
+// The echo an error quotes; fails the test when it quotes none.
+netsim::QuotedEcho quoted_echo(const ErrorView& error) {
+    const Result<netsim::QuotedPacket> quoted = netsim::read_quoted_packet(error.quoted);
+    REQUIRE(quoted);
+    REQUIRE(quoted.value().echo.has_value());
+    return quoted.value().echo.value_or(netsim::QuotedEcho{});
+}
+
+std::uint64_t errors_sent(const Simulation& sim, std::uint32_t device) {
+    return netsim::host_counters(sim, DeviceId{device})
+        .value_or(netsim::HostCounters{})
+        .icmp_errors_sent;
+}
+
+// A packet with the fields the rules for ICMP errors look at.
+struct PacketSpec {
+    Ipv4Address source = IpA;
+    Ipv4Address destination;
+    std::uint8_t protocol = netsim::Ipv4ProtocolUdp;
+    std::vector<std::uint8_t> payload{1, 2, 3, 4};
+    std::uint16_t fragment_offset = 0;
+    bool more_fragments = false;
+};
+
+std::vector<std::uint8_t> build(const PacketSpec& spec) {
+    netsim::Ipv4Header header;
+    header.source = spec.source;
+    header.destination = spec.destination;
+    header.protocol = spec.protocol;
+    header.fragment_offset = spec.fragment_offset;
+    header.more_fragments = spec.more_fragments;
+    Result<std::vector<std::uint8_t>> packet = netsim::build_ipv4_packet(header, spec.payload);
+    REQUIRE(packet);
+    return std::move(packet.value());
+}
+
+// 203.0.113.9 has no route in one_router(): R1 would answer network unreachable.
+constexpr Ipv4Address Unrouted = make_ipv4_address(203, 0, 113, 9);
+
+// How many ICMP errors R1 sends for this packet, arriving in a frame to its eth0.
+std::uint64_t r1_errors_for(const PacketSpec& spec) {
+    Simulation sim = start(one_router());
+    netsim::detail::HostActions actions;
+    (void)receive_at_r1(sim, ipv4_frame(MacR1Eth0, build(spec)), actions);
+    return errors_sent(sim, 2);
+}
+
+// How many ICMP errors B sends for this packet, arriving in a frame to
+// `frame_destination`.
+std::uint64_t b_errors_for(const PacketSpec& spec, const MacAddress& frame_destination = MacB) {
+    Simulation sim = start(one_router());
+    auto& b = std::get<netsim::detail::HostState>(sim.devices[2].state);
+    netsim::detail::HostActions actions;
+    netsim::detail::host_receive_frame(b, sim.config.devices[2], 0, 0,
+                                       ipv4_frame(frame_destination, build(spec)), actions);
+    return errors_sent(sim, 3);
+}
+
+// An echo request with these identifier and sequence, as ICMP bytes.
+std::vector<std::uint8_t> echo_request(std::uint16_t sequence) {
+    netsim::IcmpEcho echo;
+    echo.identifier = 0x0042;
+    echo.sequence = sequence;
+    return netsim::build_icmp_echo(echo);
+}
+
 } // namespace
 
 // --- The incremental checksum ------------------------------------------------------
@@ -666,14 +770,30 @@ TEST_CASE("A routing loop ends when the TTL runs out", "[forwarding]") {
         CHECK(std::size_t{loop[i].header.header.ttl} == 63 - i);
     }
 
+    // 63 forwards, then R2 gets the packet with TTL 1 (link 2 is crossed an
+    // odd number of times) and sends a time exceeded, which R1 forwards to A.
     const std::span<const RouterDecision> decisions = decisions_of(sim);
-    REQUIRE(decisions.size() == 64);
-    for (std::size_t i = 0; i + 1 < decisions.size(); ++i) {
+    REQUIRE(decisions.size() == 65);
+    for (std::size_t i = 0; i < 63; ++i) {
         CHECK(decisions[i].action == RouterAction::Forwarded);
     }
-    CHECK(decisions.back().action == RouterAction::TtlExpired);
-    CHECK(decisions.back().ttl_before == 1);
-    CHECK(counters_of(sim, 2).forwarded + counters_of(sim, 4).forwarded == 63);
+    CHECK(decisions[63].action == RouterAction::TtlExpired);
+    CHECK(decisions[63].device == DeviceId{4});
+    CHECK(decisions[63].ttl_before == 1);
+    CHECK(decisions[64].action == RouterAction::Forwarded);
+    CHECK(decisions[64].device == DeviceId{2});
+    CHECK(decisions[64].source == IpR2Middle);
+    CHECK(decisions[64].destination == IpA);
+    CHECK(counters_of(sim, 2).forwarded + counters_of(sim, 4).forwarded == 64);
+
+    // The loop ends with one time exceeded, from R2, back at A.
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].type == netsim::IcmpTypeTimeExceeded);
+    CHECK(errors[0].frame.header.header.source == IpR2Middle);
+    CHECK(errors[0].frame.header.header.destination == IpA);
+    CHECK(errors[0].frame.header.header.ttl == 63);
+    CHECK(errors_on_link(sim, 2).size() == 1);
 }
 
 TEST_CASE("The same run gives the same router decisions twice", "[forwarding]") {
@@ -688,4 +808,212 @@ TEST_CASE("The same run gives the same router decisions twice", "[forwarding]") 
     const std::span<const Transmission> d = netsim::transmissions(second);
     CHECK(std::vector<Transmission>(c.begin(), c.end()) ==
           std::vector<Transmission>(d.begin(), d.end()));
+}
+
+// --- ICMP errors -------------------------------------------------------------------
+
+TEST_CASE("A ping with TTL 1 gets a time exceeded from the router's address on A's side",
+          "[forwarding][icmp]") {
+    const Simulation sim = ping_from_a(one_router(), IpB, 1);
+    const std::vector<FrameView> requests = echoes_on_link(sim, 1, false);
+    REQUIRE(requests.size() == 1);
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    const ErrorView& error = errors[0];
+
+    CHECK(error.type == netsim::IcmpTypeTimeExceeded);
+    CHECK(error.code == netsim::IcmpCodeTtlExceeded);
+    // RFC 1812, 4.3.2.4 and 4.3.2.5, and Linux's defaults: from the address of
+    // the interface it leaves by, TTL 64, TOS 0xc0, DF clear.
+    const netsim::Ipv4Header& header = error.frame.header.header;
+    CHECK(header.source == IpR1Eth0);
+    CHECK(header.destination == IpA);
+    CHECK(header.ttl == 64);
+    CHECK(header.dscp_ecn == 0xC0);
+    CHECK_FALSE(header.dont_fragment);
+    CHECK(header.protocol == netsim::Ipv4ProtocolIcmp);
+    CHECK(error.frame.ethernet.source == MacR1Eth0);
+    CHECK(error.frame.ethernet.destination == MacA);
+
+    // The whole 84-byte request, as it arrived: TTL 1.
+    CHECK(error.quoted == requests[0].ip);
+    CHECK(quoted_echo(error).sequence == 1);
+    // At once: R1 learned A's address from A's ARP request.
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 1);
+    CHECK(error.start_time == decisions[0].time);
+    CHECK(errors_sent(sim, 2) == 1);
+}
+
+TEST_CASE("No route gets a network unreachable", "[forwarding][icmp]") {
+    const Simulation sim = ping_from_a(one_router(), Unrouted);
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].type == netsim::IcmpTypeDestinationUnreachable);
+    CHECK(errors[0].code == netsim::IcmpCodeNetworkUnreachable);
+    CHECK(errors[0].frame.header.header.source == IpR1Eth0);
+    CHECK(errors[0].frame.header.header.ttl == 64);
+    CHECK(quoted_echo(errors[0]).sequence == 1);
+}
+
+TEST_CASE("A TTL of 1 with no route gets network unreachable, not time exceeded",
+          "[forwarding][icmp]") {
+    // The route comes first, as on Linux (router.hpp).
+    const Simulation sim = ping_from_a(one_router(), Unrouted, 1);
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].type == netsim::IcmpTypeDestinationUnreachable);
+    CHECK(errors[0].code == netsim::IcmpCodeNetworkUnreachable);
+}
+
+TEST_CASE("Three packets waiting for a silent next hop get three host unreachables",
+          "[forwarding][icmp]") {
+    const Ipv4Address nobody = make_ipv4_address(198, 51, 100, 77);
+    Simulation sim = start(one_router());
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = nobody;
+    ping.count = 3; // one per second: all three wait for the same ARP
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    netsim::advance_until(sim, 20 * Second, Unlimited);
+
+    const std::span<const RouterDecision> decisions = decisions_of(sim);
+    REQUIRE(decisions.size() == 6); // 3 Forwarded, then 3 NextHopUnreachable
+    const netsim::SimTime gave_up = decisions[3].time;
+    CHECK(decisions[3].action == RouterAction::NextHopUnreachable);
+    CHECK(gave_up == decisions[0].time + (3 * Second));
+
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 3);
+    for (std::size_t i = 0; i < errors.size(); ++i) {
+        INFO("error " << i);
+        CHECK(errors[i].type == netsim::IcmpTypeDestinationUnreachable);
+        CHECK(errors[i].code == netsim::IcmpCodeHostUnreachable);
+        CHECK(errors[i].frame.header.header.source == IpR1Eth0);
+        // Handed to the cable when ARP gave up; the other two wait their turn.
+        CHECK(errors[i].start_time >= gave_up);
+        CHECK(errors[i].start_time < gave_up + netsim::Millisecond);
+        // Linux quotes the packet as it waited, with its TTL already decremented.
+        const Result<netsim::QuotedPacket> quoted = netsim::read_quoted_packet(errors[i].quoted);
+        REQUIRE(quoted);
+        CHECK(quoted.value().header.header.ttl == 63);
+        CHECK(quoted_echo(errors[i]).sequence == i + 1);
+    }
+    CHECK(errors_sent(sim, 2) == 3);
+    CHECK(netsim::send_failures(sim).empty());
+}
+
+TEST_CASE("An unknown protocol gets a protocol unreachable from the host", "[forwarding][icmp]") {
+    Simulation sim = start(one_router());
+    netsim::SendIpv4Packet send;
+    send.device = DeviceId{1};
+    send.destination = IpB;
+    send.protocol = 253; // RFC 3692: for experiments
+    send.payload = {1, 2, 3, 4};
+    REQUIRE(netsim::schedule_command(sim, 0, send));
+    netsim::advance_until(sim, 5 * Second, Unlimited);
+
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].type == netsim::IcmpTypeDestinationUnreachable);
+    CHECK(errors[0].code == netsim::IcmpCodeProtocolUnreachable);
+    // From the address the packet was sent to, one router away.
+    CHECK(errors[0].frame.header.header.source == IpB);
+    CHECK(errors[0].frame.header.header.ttl == 63);
+    // The packet as B received it: 24 bytes, TTL 63.
+    REQUIRE(errors[0].quoted.size() == 24);
+    CHECK(errors[0].quoted[8] == 63);
+    CHECK(errors[0].quoted[9] == 253);
+
+    const netsim::HostCounters b =
+        netsim::host_counters(sim, DeviceId{3}).value_or(netsim::HostCounters{});
+    CHECK(b.ipv4_unknown_protocol == 1);
+    CHECK(b.icmp_errors_sent == 1);
+}
+
+TEST_CASE("A router answers an unknown protocol for itself from that address",
+          "[forwarding][icmp]") {
+    Simulation sim = start(one_router());
+    netsim::SendIpv4Packet send;
+    send.device = DeviceId{1};
+    send.destination = IpR1Eth1; // the far side's address, through eth0
+    send.protocol = 253;
+    REQUIRE(netsim::schedule_command(sim, 0, send));
+    netsim::advance_until(sim, 5 * Second, Unlimited);
+
+    const std::vector<ErrorView> errors = errors_on_link(sim, 1);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].code == netsim::IcmpCodeProtocolUnreachable);
+    CHECK(errors[0].frame.header.header.source == IpR1Eth1);
+    CHECK(errors[0].frame.header.header.ttl == 64);
+}
+
+TEST_CASE("UDP and TCP get no protocol unreachable: Linux has them", "[forwarding][icmp]") {
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, netsim::Ipv4ProtocolUdp}) == 0);
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, netsim::Ipv4ProtocolTcp}) == 0);
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, 253}) == 1);
+}
+
+// --- When no ICMP error is sent (RFC 1812, 4.3.2.7; RFC 1122, 3.2.2) ----------------
+
+TEST_CASE("No ICMP error about an ICMP error, but one about an echo", "[forwarding][icmp]") {
+    // A time exceeded on its way to an unrouted address.
+    const std::vector<std::uint8_t> original = build(PacketSpec{IpA, IpB});
+    netsim::IcmpError time_exceeded;
+    time_exceeded.type = netsim::IcmpTypeTimeExceeded;
+    time_exceeded.quoted = original;
+    CHECK(r1_errors_for(PacketSpec{IpA, Unrouted, netsim::Ipv4ProtocolIcmp,
+                                   netsim::build_icmp_error(time_exceeded)}) == 0);
+    // Nor about an ICMP message too short to have a type.
+    CHECK(r1_errors_for(PacketSpec{IpA, Unrouted, netsim::Ipv4ProtocolIcmp, {}}) == 0);
+    // An echo request is not an error: it gets one.
+    CHECK(r1_errors_for(PacketSpec{IpA, Unrouted, netsim::Ipv4ProtocolIcmp, echo_request(1)}) == 1);
+}
+
+TEST_CASE("No ICMP error about a packet sent to a broadcast address", "[forwarding][icmp]") {
+    // B does not know protocol 253, but the packet was sent to many.
+    CHECK(b_errors_for(PacketSpec{IpA, make_ipv4_address(255, 255, 255, 255), 253}) == 0);
+    CHECK(b_errors_for(PacketSpec{IpA, make_ipv4_address(198, 51, 100, 255), 253}) == 0);
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, 253}) == 1);
+}
+
+TEST_CASE("No ICMP error about a packet sent to a multicast address", "[forwarding][icmp]") {
+    // Neither hosts nor routers get this far with one: is_for_host() is false
+    // for a group and routers drop it before the route lookup. The rule holds
+    // on its own all the same.
+    const NetworkConfig config = one_router();
+    const DeviceConfig& r1 = config.devices[1];
+    CHECK_FALSE(netsim::detail::may_send_icmp_error(
+        r1, build(PacketSpec{IpA, make_ipv4_address(224, 0, 0, 9)}), false));
+    CHECK(netsim::detail::may_send_icmp_error(r1, build(PacketSpec{IpA, Unrouted}), false));
+}
+
+TEST_CASE("No ICMP error about a packet in a link-layer broadcast frame", "[forwarding][icmp]") {
+    // Addressed to B, but in a frame to every station.
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, 253}, netsim::BroadcastMac) == 0);
+    CHECK(b_errors_for(PacketSpec{IpA, IpB, 253}, MacB) == 1);
+}
+
+TEST_CASE("No ICMP error about a packet whose source is not one host", "[forwarding][icmp]") {
+    const std::array<Ipv4Address, 5> sources{
+        make_ipv4_address(0, 0, 0, 0),         make_ipv4_address(127, 0, 0, 1),
+        make_ipv4_address(255, 255, 255, 255), make_ipv4_address(224, 0, 0, 5),
+        make_ipv4_address(192, 0, 2, 255), // the broadcast of R1's eth0 subnet
+    };
+    for (const Ipv4Address source : sources) {
+        INFO("source " << netsim::to_string(source));
+        CHECK(r1_errors_for(PacketSpec{source, Unrouted}) == 0);
+    }
+    CHECK(r1_errors_for(PacketSpec{IpA, Unrouted}) == 1);
+}
+
+TEST_CASE("No ICMP error about a fragment other than the first", "[forwarding][icmp]") {
+    PacketSpec later;
+    later.destination = Unrouted;
+    later.fragment_offset = 1;
+    CHECK(r1_errors_for(later) == 0);
+    PacketSpec first;
+    first.destination = Unrouted;
+    first.more_fragments = true;
+    CHECK(r1_errors_for(first) == 1);
 }
