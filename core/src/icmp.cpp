@@ -130,14 +130,16 @@ Result<QuotedPacket> read_quoted_packet(std::span<const std::uint8_t> quoted) {
     }
     const ReceivedIpv4Header& received = header.value();
     if (received.version != Ipv4Version) {
-        return Error{"quoted packet: version is " + std::to_string(received.version) +
-                     ", expected 4"};
+        std::string message =
+            "quoted packet: version is " + std::to_string(received.version) + ", expected 4";
+        return Error{std::move(message)};
     }
     const std::size_t header_bytes = std::size_t{received.header_length} * 4U;
     if (received.header_length < Ipv4MinHeaderLength || header_bytes > quoted.size()) {
-        return Error{"quoted packet: header length " + std::to_string(received.header_length) +
-                     " words does not fit in the " + std::to_string(quoted.size()) +
-                     " bytes quoted"};
+        std::string message =
+            "quoted packet: header length " + std::to_string(received.header_length) +
+            " words does not fit in the " + std::to_string(quoted.size()) + " bytes quoted";
+        return Error{std::move(message)};
     }
 
     QuotedPacket packet;
