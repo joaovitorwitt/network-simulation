@@ -29,6 +29,11 @@
 // ignores those sent to a broadcast address, as Linux does by default
 // (net.ipv4.icmp_echo_ignore_broadcasts = 1).
 //
+// An ICMP error belongs to a run when the packet it quotes is one of its echo
+// requests: the quoted destination is the run's, the quoted identifier is its
+// identifier, and the quoted sequence number names the probe. An error for a
+// probe that has its outcome already (a reply, a timeout, another error) is ignored.
+//
 // What ping can prove: a reply means the path works both ways at that moment.
 // What it cannot: no reply does not tell which way failed, or whether the
 // other host is only refusing to answer.
@@ -72,11 +77,13 @@ struct StartPing {
 };
 
 enum class PingOutcome : std::uint8_t {
-    Waiting,            // sent, and less than 10 seconds ago
-    Reply,              // an echo reply came back
-    NoReply,            // nothing came back within 10 seconds
-    HostUnreachable,    // ARP got no answer for the next hop
-    NetworkUnreachable, // no route: the ping stops, as Linux's does
+    Waiting,                // sent, and less than 10 seconds ago
+    Reply,                  // an echo reply came back
+    NoReply,                // nothing came back within 10 seconds
+    HostUnreachable,        // ARP got no answer for the next hop
+    NetworkUnreachable,     // no route: the ping stops, as Linux's does
+    TimeExceeded,           // an ICMP time exceeded came back (error_source says from whom)
+    DestinationUnreachable, // an ICMP destination unreachable came back (error_code, error_source)
 };
 
 // One echo request and what became of it.
@@ -87,6 +94,11 @@ struct PingProbe {
     // When the outcome became known: for a reply, when it arrived.
     std::optional<SimTime> outcome_time;
     std::uint8_t reply_ttl = 0; // the TTL of the reply, as received
+    // For TimeExceeded and DestinationUnreachable: who sent the error, and its code
+    // (icmp.hpp). Once an error is recorded, nothing changes the probe: Linux counts
+    // it as an error even if a reply comes later.
+    std::optional<Ipv4Address> error_source;
+    std::uint8_t error_code = 0;
 
     friend constexpr bool operator==(const PingProbe&, const PingProbe&) = default;
 };

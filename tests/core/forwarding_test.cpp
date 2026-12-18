@@ -8,6 +8,7 @@
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/ping.hpp>
+#include <netsim/ping_text.hpp>
 #include <netsim/result.hpp>
 #include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
@@ -16,6 +17,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -619,7 +621,7 @@ TEST_CASE("A packet with TTL 1 is not forwarded; with TTL 2 it arrives with 1", 
     CHECK(decisions[0].ttl_after == 1);
     CHECK(decisions[0].out_interface == 1U); // the route was looked up first
     CHECK(counters_of(expired, 2).ttl_expired == 1);
-    CHECK(only_probe(expired).outcome == netsim::PingOutcome::NoReply);
+    CHECK(only_probe(expired).outcome == netsim::PingOutcome::TimeExceeded);
 
     const Simulation arrives = ping_from_a(one_router(), IpB, 2);
     const std::vector<FrameView> requests = echoes_on_link(arrives, 2, false);
@@ -1016,4 +1018,198 @@ TEST_CASE("No ICMP error about a fragment other than the first", "[forwarding][i
     first.destination = Unrouted;
     first.more_fragments = true;
     CHECK(r1_errors_for(first) == 1);
+}
+
+// --- Ping reports ICMP errors ----------------------------------------------------------
+
+namespace {
+
+// Pings `destination` from A `count` times and runs until the ping is over.
+Simulation ping_n_from_a(const NetworkConfig& config, Ipv4Address destination, std::uint32_t count,
+                         std::uint8_t ttl = netsim::Ipv4DefaultTtl) {
+    Simulation sim = start(config);
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = destination;
+    ping.count = count;
+    ping.ttl = ttl;
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    netsim::advance_until(sim, 30 * Second, Unlimited);
+    return sim;
+}
+
+netsim::PingRun run_of_a(const Simulation& sim) {
+    const std::span<const netsim::PingRun> runs =
+        netsim::ping_runs(sim, DeviceId{1}).value_or(std::span<const netsim::PingRun>{});
+    REQUIRE(runs.size() == 1);
+    return runs[0];
+}
+
+// What A's ping prints for the lines about each probe (no header, no statistics).
+std::string probe_lines_of_a(const Simulation& sim, const netsim::PingRun& run) {
+    const std::string all = netsim::ping_lines(
+        run, netsim::ping_source_address(sim.config.devices[0], run.destination));
+    return all.substr(all.find('\n') + 1);
+}
+
+std::vector<std::uint8_t> echo_request_packet(Ipv4Address destination, std::uint16_t identifier,
+                                              std::uint16_t sequence) {
+    netsim::IcmpEcho echo;
+    echo.identifier = identifier;
+    echo.sequence = sequence;
+    const std::vector<std::uint8_t> message = netsim::build_icmp_echo(echo);
+    netsim::Ipv4Header header;
+    header.protocol = netsim::Ipv4ProtocolIcmp;
+    header.source = IpA;
+    header.destination = destination;
+    Result<std::vector<std::uint8_t>> packet = netsim::build_ipv4_packet(header, message);
+    REQUIRE(packet);
+    return std::move(packet.value());
+}
+
+// Delivers to A an ICMP error from R1 that quotes `quoted`.
+void deliver_error_to_a(Simulation& sim, netsim::SimTime now, std::uint8_t type, std::uint8_t code,
+                        std::span<const std::uint8_t> quoted) {
+    netsim::IcmpError error;
+    error.type = type;
+    error.code = code;
+    error.quoted = quoted;
+    const std::vector<std::uint8_t> message = netsim::build_icmp_error(error);
+    netsim::Ipv4Header header;
+    header.protocol = netsim::Ipv4ProtocolIcmp;
+    header.source = IpR1Eth0;
+    header.destination = IpA;
+    Result<std::vector<std::uint8_t>> packet = netsim::build_ipv4_packet(header, message);
+    REQUIRE(packet);
+    netsim::EthernetHeader ethernet;
+    ethernet.destination = MacA;
+    ethernet.source = MacR1Eth0;
+    ethernet.ether_type = EtherTypeIpv4;
+    Result<std::vector<std::uint8_t>> frame =
+        netsim::build_ethernet_frame(ethernet, packet.value());
+    REQUIRE(frame);
+    auto& a = std::get<netsim::detail::HostState>(sim.devices[0].state);
+    netsim::detail::HostActions actions;
+    netsim::detail::host_receive_frame(a, sim.config.devices[0], now, 0, frame.value(), actions);
+}
+
+} // namespace
+
+TEST_CASE("A ping with TTL 1 across a router: time exceeded from the router, every probe",
+          "[ping][icmp]") {
+    const Simulation sim = ping_n_from_a(one_router(), IpB, 3, 1);
+    const netsim::PingRun run = run_of_a(sim);
+    REQUIRE(run.probes.size() == 3);
+    for (const netsim::PingProbe& probe : run.probes) {
+        CHECK(probe.outcome == netsim::PingOutcome::TimeExceeded);
+        CHECK(probe.error_source == IpR1Eth0);
+        CHECK(probe.error_code == netsim::IcmpCodeTtlExceeded);
+        CHECK(probe.outcome_time.has_value());
+    }
+    CHECK(netsim::finished(run));
+    CHECK(probe_lines_of_a(sim, run) == "From 192.0.2.254 icmp_seq=1 Time to live exceeded\n"
+                                        "From 192.0.2.254 icmp_seq=2 Time to live exceeded\n"
+                                        "From 192.0.2.254 icmp_seq=3 Time to live exceeded\n");
+    const std::string statistics = netsim::ping_statistics(run);
+    CHECK(statistics.starts_with("\n--- 198.51.100.1 ping statistics ---\n"
+                                 "3 packets transmitted, 0 received, +3 errors, 100% packet loss, "
+                                 "time 2"));
+    CHECK(statistics.ends_with("ms\n"));
+}
+
+TEST_CASE("A ping to a subnet with no route: destination net unreachable", "[ping][icmp]") {
+    const Simulation sim = ping_n_from_a(one_router(), Unrouted, 1);
+    const netsim::PingRun run = run_of_a(sim);
+    REQUIRE(run.probes.size() == 1);
+    CHECK(run.probes[0].outcome == netsim::PingOutcome::DestinationUnreachable);
+    CHECK(run.probes[0].error_source == IpR1Eth0);
+    CHECK(run.probes[0].error_code == netsim::IcmpCodeNetworkUnreachable);
+    CHECK(probe_lines_of_a(sim, run) ==
+          "From 192.0.2.254 icmp_seq=1 Destination Net Unreachable\n");
+}
+
+TEST_CASE("A ping to an absent host behind a router: host unreachable, three at once",
+          "[ping][icmp]") {
+    const Simulation sim = ping_n_from_a(one_router(), make_ipv4_address(198, 51, 100, 77), 3);
+    const netsim::PingRun run = run_of_a(sim);
+    REQUIRE(run.probes.size() == 3);
+    netsim::SimTime earliest = run.probes[0].outcome_time.value_or(0);
+    netsim::SimTime latest = earliest;
+    for (const netsim::PingProbe& probe : run.probes) {
+        CHECK(probe.outcome == netsim::PingOutcome::DestinationUnreachable);
+        CHECK(probe.error_source == IpR1Eth0);
+        CHECK(probe.error_code == netsim::IcmpCodeHostUnreachable);
+        earliest = std::min(earliest, probe.outcome_time.value_or(0));
+        latest = std::max(latest, probe.outcome_time.value_or(0));
+    }
+    // The router gave up on ARP three seconds after the first packet reached it.
+    CHECK(earliest >= 3 * Second);
+    CHECK(latest - earliest < netsim::Millisecond);
+    CHECK(probe_lines_of_a(sim, run) ==
+          "From 192.0.2.254 icmp_seq=1 Destination Host Unreachable\n"
+          "From 192.0.2.254 icmp_seq=2 Destination Host Unreachable\n"
+          "From 192.0.2.254 icmp_seq=3 Destination Host Unreachable\n");
+}
+
+TEST_CASE("An error that does not quote this run's waiting request is not counted",
+          "[ping][icmp]") {
+    const Ipv4Address nobody = make_ipv4_address(198, 51, 100, 77);
+    Simulation sim = start(one_router());
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = nobody;
+    ping.count = 1;
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    netsim::advance_until(sim, 1 * Second, Unlimited); // the request waits for its reply
+    const std::uint16_t identifier = run_of_a(sim).identifier;
+    REQUIRE(run_of_a(sim).probes[0].outcome == netsim::PingOutcome::Waiting);
+
+    const std::uint8_t time_exceeded = netsim::IcmpTypeTimeExceeded;
+    SECTION("another identifier: another run, or another program") {
+        const std::vector<std::uint8_t> quoted =
+            echo_request_packet(nobody, static_cast<std::uint16_t>(identifier + 1), 1);
+        deliver_error_to_a(sim, 1 * Second, time_exceeded, 0, quoted);
+    }
+    SECTION("another destination") {
+        const std::vector<std::uint8_t> quoted = echo_request_packet(IpB, identifier, 1);
+        deliver_error_to_a(sim, 1 * Second, time_exceeded, 0, quoted);
+    }
+    SECTION("a sequence number that was never sent") {
+        const std::vector<std::uint8_t> quoted = echo_request_packet(nobody, identifier, 2);
+        deliver_error_to_a(sim, 1 * Second, time_exceeded, 0, quoted);
+    }
+    SECTION("an echo reply, not a request") {
+        std::vector<std::uint8_t> quoted = echo_request_packet(nobody, identifier, 1);
+        quoted[netsim::Ipv4HeaderSize] = netsim::IcmpTypeEchoReply;
+        deliver_error_to_a(sim, 1 * Second, time_exceeded, 0, quoted);
+    }
+    SECTION("a quote that is not even an IP header") {
+        const std::vector<std::uint8_t> quoted(10, 0x45);
+        deliver_error_to_a(sim, 1 * Second, time_exceeded, 0, quoted);
+    }
+    const netsim::PingProbe probe = run_of_a(sim).probes[0];
+    CHECK(probe.outcome == netsim::PingOutcome::Waiting);
+    CHECK(!probe.error_source.has_value());
+}
+
+TEST_CASE("The first error a probe gets stays; a later one or a reply changes nothing",
+          "[ping][icmp]") {
+    const Ipv4Address nobody = make_ipv4_address(198, 51, 100, 77);
+    Simulation sim = start(one_router());
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = nobody;
+    ping.count = 1;
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    netsim::advance_until(sim, 1 * Second, Unlimited);
+    const std::uint16_t identifier = run_of_a(sim).identifier;
+    const std::vector<std::uint8_t> quoted = echo_request_packet(nobody, identifier, 1);
+
+    deliver_error_to_a(sim, 1 * Second, netsim::IcmpTypeTimeExceeded, 0, quoted);
+    deliver_error_to_a(sim, 2 * Second, netsim::IcmpTypeDestinationUnreachable,
+                       netsim::IcmpCodeHostUnreachable, quoted);
+    const netsim::PingProbe probe = run_of_a(sim).probes[0];
+    CHECK(probe.outcome == netsim::PingOutcome::TimeExceeded);
+    CHECK(probe.outcome_time == 1 * Second);
+    CHECK(probe.error_code == netsim::IcmpCodeTtlExceeded);
 }
