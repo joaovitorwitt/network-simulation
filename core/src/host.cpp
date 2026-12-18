@@ -106,10 +106,8 @@ std::optional<NextHop> next_hop(const DeviceConfig& config, Ipv4Address destinat
     return std::nullopt;
 }
 
-// Whether a received packet is for this host: one of its addresses on any
-// interface (RFC 1122, section 3.3.4.2, the "weak" host model Linux uses),
-// the limited broadcast 255.255.255.255, or the broadcast address of one of
-// its subnets.
+} // namespace
+
 bool is_for_host(const DeviceConfig& config, Ipv4Address destination) {
     constexpr Ipv4Address LimitedBroadcast{0xFFFF'FFFFU};
     if (destination == LimitedBroadcast) {
@@ -129,6 +127,8 @@ bool is_for_host(const DeviceConfig& config, Ipv4Address destination) {
     }
     return false;
 }
+
+namespace {
 
 // Whether the address is one of the host's own: a packet to it stays inside.
 bool is_own_address(const DeviceConfig& config, Ipv4Address address) {
@@ -152,7 +152,8 @@ void report_failure(HostState& host, SendFailure failure, HostActions& actions) 
 
 void send_frame(const DeviceConfig& config, std::uint32_t interface_index,
                 const MacAddress& destination, std::uint16_t ether_type,
-                std::span<const std::uint8_t> payload, HostActions& actions) {
+                std::span<const std::uint8_t> payload, HostActions& actions,
+                std::optional<std::uint64_t> decision = std::nullopt) {
     EthernetHeader header;
     header.destination = destination;
     header.source = config.interfaces[interface_index].mac;
@@ -161,7 +162,7 @@ void send_frame(const DeviceConfig& config, std::uint32_t interface_index,
     // The payload is an ARP packet or an IPv4 packet of at most 1500 bytes.
     NETSIM_CORE_ASSERT(frame.has_value(), "a host built a frame that does not fit");
     if (frame) {
-        actions.frames.push_back(FrameToSend{interface_index, std::move(frame.value())});
+        actions.frames.push_back(FrameToSend{interface_index, std::move(frame.value()), decision});
     }
 }
 
@@ -205,8 +206,9 @@ void learn(HostState& host, SimTime now, const DeviceConfig& config, std::uint32
         resolution->address != address) {
         return;
     }
-    for (const std::vector<std::uint8_t>& packet : resolution->waiting) {
-        send_frame(config, interface_index, mac, EtherTypeIpv4, packet, actions);
+    for (const WaitingPacket& waiting : resolution->waiting) {
+        send_frame(config, interface_index, mac, EtherTypeIpv4, waiting.packet, actions,
+                   waiting.decision);
     }
     // Its retry timer finds no resolution with its number, and does nothing.
     host.resolutions.erase(resolution);
@@ -332,10 +334,17 @@ void receive_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
 
 // --- Timers ---------------------------------------------------------------------
 
-// Three requests went unanswered: every waiting packet fails.
+// Three requests went unanswered: every waiting packet fails. A packet the
+// device sent is reported as a failure; one a router was forwarding goes back
+// to the simulation by its decision.
 void give_up(HostState& host, std::vector<Resolution>::iterator resolution,
              const DeviceConfig& config, SimTime now, HostActions& actions) {
-    for (const std::vector<std::uint8_t>& packet : resolution->waiting) {
+    for (const WaitingPacket& waiting : resolution->waiting) {
+        if (waiting.decision.has_value()) {
+            actions.unreachable_forwards.push_back(*waiting.decision);
+            continue;
+        }
+        const std::vector<std::uint8_t>& packet = waiting.packet;
         const Result<ReceivedIpv4Header> header = read_ipv4_header(packet);
         if (!header) {
             continue; // cannot happen: the host built the packet
@@ -429,27 +438,35 @@ void host_send_ipv4(HostState& host, const DeviceConfig& config, SimTime now,
         actions.timers.push_back(TimerToSet{now, LocalDelivery{std::move(bytes.value())}});
         return;
     }
-    if (const ArpEntry* entry = find_item(host.arp_cache, hop->interface_index, hop->address)) {
-        send_frame(config, hop->interface_index, entry->mac, EtherTypeIpv4, bytes.value(), actions);
+    host_send_to_next_hop(host, config, now, hop->interface_index, hop->address,
+                          WaitingPacket{std::move(bytes.value()), std::nullopt}, actions);
+}
+
+void host_send_to_next_hop(HostState& host, const DeviceConfig& config, SimTime now,
+                           std::uint32_t interface_index, Ipv4Address next_hop,
+                           WaitingPacket packet, HostActions& actions) {
+    if (const ArpEntry* entry = find_item(host.arp_cache, interface_index, next_hop)) {
+        send_frame(config, interface_index, entry->mac, EtherTypeIpv4, packet.packet, actions,
+                   packet.decision);
         return;
     }
-    if (Resolution* resolution = find_item(host.resolutions, hop->interface_index, hop->address)) {
+    if (Resolution* resolution = find_item(host.resolutions, interface_index, next_hop)) {
         // Already asking: wait with the others. Linux drops the oldest when the
         // queue is full (net.ipv4.neigh.*.unres_qlen).
         if (resolution->waiting.size() == ArpMaxWaitingPackets) {
             resolution->waiting.pop_front();
             ++host.counters.arp_waiting_dropped;
         }
-        resolution->waiting.push_back(std::move(bytes.value()));
+        resolution->waiting.push_back(std::move(packet));
         return;
     }
     Resolution resolution;
     resolution.number = host.next_resolution_number++;
-    resolution.interface_index = hop->interface_index;
-    resolution.address = hop->address;
-    resolution.waiting.push_back(std::move(bytes.value()));
-    const auto it = host.resolutions.insert(
-        position(host.resolutions, hop->interface_index, hop->address), std::move(resolution));
+    resolution.interface_index = interface_index;
+    resolution.address = next_hop;
+    resolution.waiting.push_back(std::move(packet));
+    const auto it = host.resolutions.insert(position(host.resolutions, interface_index, next_hop),
+                                            std::move(resolution));
     send_arp_request(*it, config, now, actions);
 }
 

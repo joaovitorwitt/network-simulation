@@ -295,8 +295,7 @@ std::vector<std::uint8_t> packet_to(Ipv4Address destination, std::uint8_t ttl = 
 std::optional<RouterDecision> receive_at_r1(Simulation& sim, std::span<const std::uint8_t> frame,
                                             netsim::detail::HostActions& actions) {
     auto& r1 = std::get<netsim::detail::RouterState>(sim.devices[1].state);
-    return netsim::detail::router_receive_frame(r1, sim.config.devices[1], 0, 0, frame, 0,
-                                                actions);
+    return netsim::detail::router_receive_frame(r1, sim.config.devices[1], 0, 0, frame, 0, actions);
 }
 
 } // namespace

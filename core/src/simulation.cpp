@@ -155,10 +155,27 @@ void send_frame(Simulation& simulation, SendFrameEvent& send) {
     record_drop(simulation, send, attachment, TransmissionOutcome::DroppedQueueFull);
 }
 
-// Does what a host asked for, in the order it asked.
+// A packet a router was forwarding has waited three seconds for ARP in vain.
+// Its second decision repeats the first, with the new time and action.
+void record_next_hop_unreachable(Simulation& simulation, std::size_t device,
+                                 std::uint64_t decision) {
+    auto* router = std::get_if<detail::RouterState>(&simulation.devices[device].state);
+    const bool known = router != nullptr && decision < simulation.router_decisions.size();
+    NETSIM_CORE_ASSERT(known, "a forwarded packet points to no router decision");
+    if (!known) {
+        return;
+    }
+    RouterDecision unreachable = simulation.router_decisions[decision];
+    unreachable.time = current_time(simulation.events);
+    unreachable.action = RouterAction::NextHopUnreachable;
+    simulation.router_decisions.push_back(unreachable);
+    ++router->counters.next_hop_unreachable;
+}
+
+// Does what a host or a router asked for, in the order it asked.
 void carry_out(Simulation& simulation, std::size_t device, detail::HostActions& actions) {
     for (detail::FrameToSend& frame : actions.frames) {
-        SendFrameEvent send{device, frame.interface_index, std::move(frame.frame), std::nullopt};
+        SendFrameEvent send{device, frame.interface_index, std::move(frame.frame), frame.decision};
         send_frame(simulation, send);
     }
     for (const detail::TimerToSet& timer : actions.timers) {
@@ -167,6 +184,9 @@ void carry_out(Simulation& simulation, std::size_t device, detail::HostActions& 
     }
     for (SendFailure& failure : actions.failures) {
         simulation.failures.push_back(std::move(failure));
+    }
+    for (const std::uint64_t decision : actions.unreachable_forwards) {
+        record_next_hop_unreachable(simulation, device, decision);
     }
 }
 
@@ -222,9 +242,21 @@ void handle(Simulation& simulation, const SenderFreeEvent& sender_free) {
     start_transmission(simulation, sender_free.link, sender_free.direction, std::move(next));
 }
 
-// A whole frame has reached a host or a router. Its card reads the destination address
-// and keeps the frame or ignores it, as a real card does in hardware (Kurose
-// and Ross, 8th ed., 6.4.1).
+// Whether a host's or a router's card keeps a frame: one addressed to its own
+// MAC address, to broadcast or to a multicast group. It reads the destination
+// address and ignores the other frames, as a real card does in hardware
+// (Kurose and Ross, 8th ed., 6.4.1). A malformed frame is not accepted.
+bool card_accepts(std::span<const std::uint8_t> frame, const MacAddress& own) {
+    const Result<EthernetFrame> parsed = parse_ethernet_frame(frame);
+    if (!parsed) {
+        return false;
+    }
+    const MacAddress destination = parsed.value().header.destination;
+    // Broadcast is a multicast address too; it is named for clarity.
+    return destination == own || is_broadcast(destination) || is_multicast(destination);
+}
+
+// A whole frame has reached a host.
 void host_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size_t device,
                   std::uint32_t interface_index) {
     detail::HostState* host = host_state(simulation, device);
@@ -238,19 +270,43 @@ void host_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size
         // The frame is read in place. The host only appends to `actions`, so
         // the record does not change while `t` refers into it.
         const Transmission& t = simulation.record[arrival.transmission];
-        const Result<EthernetFrame> frame = parse_ethernet_frame(t.frame);
-        if (!frame) {
-            return; // a malformed frame is not accepted
-        }
-        const MacAddress destination = frame.value().header.destination;
-        // Broadcast is a multicast address too; it is named for clarity.
-        if (destination != own && !is_broadcast(destination) && !is_multicast(destination)) {
+        if (!card_accepts(t.frame, own)) {
             return;
         }
         ++simulation.devices[device].accepted_frames;
         detail::host_receive_frame(*host, simulation.config.devices[device],
                                    current_time(simulation.events), interface_index, t.frame,
                                    actions);
+    }
+    carry_out(simulation, device, actions);
+}
+
+// A whole frame has reached a router (router.hpp). An IPv4 packet adds a
+// decision; a forwarded one leaves in a new frame that points to it.
+void router_arrival(Simulation& simulation, const ArrivalEvent& arrival, std::size_t device,
+                    std::uint32_t interface_index) {
+    auto* router = std::get_if<detail::RouterState>(&simulation.devices[device].state);
+    if (router == nullptr) {
+        return;
+    }
+    const DeviceConfig& config = simulation.config.devices[device];
+
+    detail::HostActions actions;
+    {
+        // Read in place, as in host_arrival.
+        const Transmission& t = simulation.record[arrival.transmission];
+        if (!card_accepts(t.frame, config.interfaces[interface_index].mac)) {
+            return;
+        }
+        ++simulation.devices[device].accepted_frames;
+        const std::uint64_t index = simulation.router_decisions.size();
+        std::optional<RouterDecision> decision =
+            detail::router_receive_frame(*router, config, current_time(simulation.events),
+                                         interface_index, t.frame, index, actions);
+        if (decision.has_value()) {
+            decision->transmission = arrival.transmission;
+            simulation.router_decisions.push_back(*decision);
+        }
     }
     carry_out(simulation, device, actions);
 }
@@ -312,8 +368,10 @@ void handle(Simulation& simulation, const ArrivalEvent& arrival) {
 
     switch (simulation.config.devices[device].kind) {
         case DeviceKind::Host:
-        case DeviceKind::Router: // an endpoint for now: forwarding comes next
             host_arrival(simulation, arrival, device, receiver.interface_index);
+            return;
+        case DeviceKind::Router:
+            router_arrival(simulation, arrival, device, receiver.interface_index);
             return;
         case DeviceKind::Switch:
             switch_arrival(simulation, arrival, device, receiver.interface_index);
@@ -468,7 +526,9 @@ Result<Simulation> create_simulation(const NetworkConfig& config) {
         if (config.devices[i].kind == DeviceKind::Switch) {
             simulation.devices[i].state = detail::SwitchState{};
         } else if (config.devices[i].kind == DeviceKind::Router) {
-            simulation.devices[i].state = detail::RouterState{};
+            detail::RouterState router;
+            router.table = routing_table(config.devices[i]);
+            simulation.devices[i].state = std::move(router);
         }
     }
     simulation.links.resize(config.links.size());
@@ -612,6 +672,22 @@ std::optional<std::vector<SwitchEntry>> switch_table(const Simulation& simulatio
 
 std::span<const SwitchDecision> switch_decisions(const Simulation& simulation) {
     return simulation.decisions;
+}
+
+std::span<const RouterDecision> router_decisions(const Simulation& simulation) {
+    return simulation.router_decisions;
+}
+
+std::optional<RouterCounters> router_counters(const Simulation& simulation, DeviceId device) {
+    const std::optional<std::size_t> index = find_device(simulation.config, device);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    const auto* router = std::get_if<detail::RouterState>(&simulation.devices[*index].state);
+    if (router == nullptr) {
+        return std::nullopt;
+    }
+    return router->counters;
 }
 
 namespace {
