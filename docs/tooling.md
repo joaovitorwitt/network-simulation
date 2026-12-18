@@ -117,6 +117,34 @@ VS Code, where CMake Tools loads that environment automatically.
 - `.editorconfig` — UTF-8, LF, 4 spaces, final newline, for any editor.
 - `.gitattributes` — stores text files with LF so Windows and Linux checkouts match.
 
+### What the CI's clang-tidy catches
+
+CI runs clang-tidy from LLVM 23. An older one (Ubuntu 24.04's clang-tidy is 18) misses these
+checks, so CI fails on code that passed locally. Write the code this way from the start:
+
+| Check | Write |
+|---|---|
+| `readability-trailing-comma` | Every braced list split over lines ends with a comma: `Error{...}`, `std::array{...}`, `x.bytes = {...}`, `for (x : {...})`, struct initializers, even inside `// clang-format off`. For a message built from several pieces, build the string in a local first, then `return Error{message};`. In loops, use a `constexpr std::array` with a final comma. |
+| `readability-math-missing-parentheses` | `(3 * Second) - 1`, not `3 * Second - 1`. |
+| `modernize-use-string-view` | A function that only returns literals returns `std::string_view`; wrap it in `std::string{...}` before `+` (`string + string_view` arrives in C++26). |
+| `modernize-use-ranges` | `std::ranges::sort`, `std::ranges::lower_bound` and so on, with `<functional>` for `std::ranges::less`. |
+| `bugprone-unchecked-optional-access` | An `optional` is not "checked" by `NETSIM_CORE_ASSERT` or Catch2's `REQUIRE`: use `if (x)`, or `value_or(...)` in tests. A call between `has_value()` and the access also loses the check. |
+| `bugprone-signed-bitwise` | `unsigned{v} >> 8U`: a `uint16_t` is promoted to `int`. ImGui's flags are `int`: wrap their use in `NOLINTBEGIN/END` with the reason. |
+| `bugprone-throwing-static-initialization` | No global `const std::vector` in tests: a `constexpr std::array` and a helper that copies it. |
+| `bugprone-suspicious-stringview-data-usage` | Keep `sv.data()` in a local before passing it to `std::from_chars`. |
+| `misc-include-cleaner` | Include what you use: `<catch2/catch_message.hpp>` for `INFO`, `<utility>` for `std::move`, `<vector>` for `std::erase_if`. For `std::get` on a variant it wants `<utility>`, not `<variant>`. |
+| `performance-*` | `s += ' '` (one char); `starts_with('-')`; `reserve` before `push_back` in a loop; enums `: std::uint8_t`. |
+| `readability-trivial-switch`, `readability-redundant-nested-if` | An `if` instead of a one-case `switch`; join nested `if`s with `&&`. |
+| `readability-use-concise-preprocessor-directives` | `#ifdef X`, not `#if defined(X)`. |
+
+Running the local clang-tidy before pushing still catches most of the rest
+(`misc-const-correctness`, `bugprone-implicit-widening-of-multiplication-result`):
+`clang-tidy -p <build folder> <files>`.
+
+Catch2 has two traps of its own: `REQUIRE_FALSE` inside a loop sets off
+`clang-analyzer-optin.core.EnumCastOutOfRange` in Catch2's header (write `REQUIRE(!x)`), and a
+test name that starts with `--` breaks `catch_discover_tests`.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs the `ci` preset (configure, build, test) on every push to
@@ -152,6 +180,25 @@ fetched, so a run with a warm cache shows none.
 The engine tests run headless: CI machines have no GPU, so they check what works without
 one (math, text layout, failures reported as errors). Drawing itself is checked by running
 the programs.
+
+### Compiler differences
+
+Each CI configuration has warnings the others lack. The ones met so far:
+
+- **GCC** `-Wmissing-field-initializers`: a struct built with designated initializers
+  (`App{.platform = ...}`) needs every member to have a default (`= {}`, `= std::nullopt`).
+  When clang-tidy then calls that default redundant, keep it with a `NOLINT` and the reason.
+- **Clang** `-Wdouble-promotion`: a `float` passed where a `double` is expected, as in Catch2's
+  `WithinAbs(x, ...)`; write `static_cast<double>(x)`.
+- **MSVC** C4702 (unreachable code): code after a helper that ends in Catch2's `FAIL()`.
+- **WebAssembly** (32-bit pointers): indexing a vector with a `uint64_t` gives
+  `-Wshorten-64-to-32` (cast to `std::size_t`), and the memory is a fixed 16 MB, so a test
+  that builds megabytes of text runs out.
+- A comment line that ends in `\` continues onto the next line (`-Wcomment`): watch ASCII
+  diagrams.
+
+To see Clang's warnings before CI does, configure a second build with Clang:
+`cmake -S . -B <folder> --preset ci -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang`.
 
 ## Dependencies
 
@@ -216,6 +263,44 @@ file dialog" instead. Install zenity once:
 ```sh
 sudo apt-get install -y zenity
 ```
+
+### Building the Windows clone from WSL
+
+When the clone lives on Windows (`C:\dev\network-simulation`) and Smart App Control blocks the
+test programs there, WSL can build and test the same files, with the build folder in Linux,
+where it is fast:
+
+```sh
+cd /mnt/c/dev/network-simulation
+cmake --preset ci -B ~/build-netsim/ci
+cmake --build ~/build-netsim/ci
+ctest --test-dir ~/build-netsim/ci --output-on-failure
+clang-tidy -p ~/build-netsim/ci <files>
+```
+
+The same works for the `debug` and `emscripten` presets (for the latter, run
+`source ~/emsdk/emsdk_env.sh` first). Format and commit on Windows, with the clang-format
+version CI uses, so line endings and formatting match.
+
+### tshark without sudo
+
+The `tshark_*` tests are skipped without `tshark`. To run them without installing Wireshark
+system-wide, download `tshark` and its libraries with `apt-get download`, unpack each with
+`dpkg-deb -x <package>.deb ~/tshark-local/root`, and write a wrapper:
+
+```sh
+#!/bin/sh
+R=$HOME/tshark-local/root
+export LD_LIBRARY_PATH=$R/usr/lib/x86_64-linux-gnu
+exec $R/usr/bin/tshark "$@"
+```
+
+Then configure with `-DNETSIM_TSHARK=$HOME/tshark-local/tshark`. The same folder has
+`text2pcap`, which turns a hex dump back into a capture.
+
+### Screenshots
+
+[screenshots.md](screenshots.md) explains how to record the designer from a script on WSL.
 
 ### Check
 

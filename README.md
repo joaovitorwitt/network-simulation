@@ -106,7 +106,7 @@ tests/          Catch2 tests (netsim_tests, design_tests, cli_tests, ...), CLI a
 third_party/    vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
 assets/         files shipped next to the executables (fonts)
 cmake/          CMake helpers: warnings, sanitizers, dependencies, assets
-tools/          scripts run by CTest and CI (notices, tshark and CLI checks)
+tools/          scripts run by CTest and CI (notices, tshark and CLI checks), Linux captures, designer recordings
 docs/           project documentation and architecture decision records
 ```
 
