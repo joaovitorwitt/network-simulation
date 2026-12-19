@@ -34,6 +34,9 @@ jobs:
       - name: Capture a ping across a bridge
         run: sudo tools/capture/bridge.sh out
 
+      - name: Capture a router
+        run: sudo tools/capture/router.sh out
+
       - name: Versions
         run: |
           sudo chown -R "$(id -u):$(id -g)" out

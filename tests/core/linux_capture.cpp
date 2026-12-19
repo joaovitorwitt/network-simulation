@@ -34,6 +34,7 @@ using netsim::Error;
 using netsim::EthernetFrame;
 using netsim::EthernetHeader;
 using netsim::IcmpEcho;
+using netsim::IcmpError;
 using netsim::IcmpMessage;
 using netsim::Ipv4Address;
 using netsim::Ipv4Packet;
@@ -65,15 +66,9 @@ std::string describe_arp(std::span<const std::uint8_t> payload) {
     return text;
 }
 
-std::string describe_ipv4(std::span<const std::uint8_t> payload) {
-    const Result<Ipv4Packet> packet = netsim::parse_ipv4_packet(payload);
-    if (!packet) {
-        return packet.error().message;
-    }
-    const netsim::ReceivedIpv4Header& received = packet.value().received;
+std::string describe_header(const netsim::ReceivedIpv4Header& received) {
     const netsim::Ipv4Header& header = received.header;
-    std::string text = "IPv4 ";
-    text += netsim::to_string(header.source);
+    std::string text = netsim::to_string(header.source);
     text += " > ";
     text += netsim::to_string(header.destination);
     text += " tos ";
@@ -86,6 +81,40 @@ std::string describe_ipv4(std::span<const std::uint8_t> payload) {
     text += header.more_fragments ? " MF" : "";
     text += " offset ";
     text += std::to_string(header.fragment_offset);
+    return text;
+}
+
+// An error's type, code and quote: how much it quotes and the quoted header and
+// echo, whose identification and identifier change on every run.
+std::string describe_error(const IcmpError& error) {
+    std::string text = " ICMP error type ";
+    text += std::to_string(error.type);
+    text += " code ";
+    text += std::to_string(error.code);
+    text += " quoting ";
+    text += std::to_string(error.quoted.size());
+    text += " bytes of ";
+    const Result<netsim::QuotedPacket> quoted = netsim::read_quoted_packet(error.quoted);
+    if (!quoted) {
+        return text + quoted.error().message;
+    }
+    text += describe_header(quoted.value().header);
+    if (const std::optional<netsim::QuotedEcho>& echo = quoted.value().echo) {
+        text += echo->is_reply ? " echo reply" : " echo request";
+        text += " sequence ";
+        text += std::to_string(echo->sequence);
+    }
+    return text;
+}
+
+std::string describe_ipv4(std::span<const std::uint8_t> payload) {
+    const Result<Ipv4Packet> packet = netsim::parse_ipv4_packet(payload);
+    if (!packet) {
+        return packet.error().message;
+    }
+    const netsim::Ipv4Header& header = packet.value().received.header;
+    std::string text = "IPv4 ";
+    text += describe_header(packet.value().received);
     if (header.protocol != netsim::Ipv4ProtocolIcmp) {
         text += " protocol ";
         text += std::to_string(header.protocol);
@@ -94,6 +123,9 @@ std::string describe_ipv4(std::span<const std::uint8_t> payload) {
     const Result<IcmpMessage> message = netsim::parse_icmp_message(packet.value().payload);
     if (!message) {
         return message.error().message;
+    }
+    if (const Result<IcmpError> error = netsim::parse_icmp_error(message.value())) {
+        return text + describe_error(error.value());
     }
     const Result<IcmpEcho> echo = netsim::parse_icmp_echo(message.value());
     if (!echo) {
@@ -178,11 +210,16 @@ Result<std::vector<std::uint8_t>> rewrite(std::span<const std::uint8_t> bytes) {
     if (!message) {
         return message.error();
     }
-    const Result<IcmpEcho> echo = netsim::parse_icmp_echo(message.value());
-    if (!echo) {
-        return echo.error();
+    std::vector<std::uint8_t> icmp;
+    if (const Result<IcmpError> error = netsim::parse_icmp_error(message.value())) {
+        icmp = netsim::build_icmp_error(error.value());
+    } else {
+        const Result<IcmpEcho> echo = netsim::parse_icmp_echo(message.value());
+        if (!echo) {
+            return echo.error();
+        }
+        icmp = netsim::build_icmp_echo(echo.value());
     }
-    const std::vector<std::uint8_t> icmp = netsim::build_icmp_echo(echo.value());
     const Result<std::vector<std::uint8_t>> ip =
         netsim::build_ipv4_packet(packet.value().received.header, icmp);
     if (!ip) {

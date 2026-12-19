@@ -32,7 +32,8 @@ Hosts and routers follow the RFCs, and follow **Linux** where the RFCs leave a c
 
 `tests/core/linux_capture_test.cpp` checks these against a real Linux capture, and
 `tests/core/linux_bridge_test.cpp` checks the switch against a Linux bridge, its 300-second
-ageing time included (`tests/data/captures/`).
+ageing time included, and `tests/core/linux_router_test.cpp` the router against a Linux router
+(`tests/data/captures/`).
 
 **Deliberate simplifications** in version 1, to be shown in the user guide:
 

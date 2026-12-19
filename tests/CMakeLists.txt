@@ -33,6 +33,7 @@ add_executable(netsim_tests
     core/linux_bridge_test.cpp
     core/linux_capture.cpp
     core/linux_capture_test.cpp
+    core/linux_router_test.cpp
     core/mac_address_test.cpp
     core/network_config_test.cpp
     core/pcap_test.cpp

@@ -47,7 +47,7 @@ netsim::Result<netsim::PcapCapture> read_capture(const std::string& name);
 netsim::DeviceConfig host(std::uint32_t id, std::string name, netsim::MacAddress mac,
                           netsim::Ipv4Address ip);
 
-// Parses a frame down to ARP or ICMP echo and writes it again with our
+// Parses a frame down to ARP, ICMP echo or ICMP error and writes it again with our
 // functions.
 netsim::Result<std::vector<std::uint8_t>> rewrite(std::span<const std::uint8_t> bytes);
 
