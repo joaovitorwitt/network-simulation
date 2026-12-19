@@ -47,14 +47,16 @@ constexpr Ipv4Address Nobody = make_ipv4_address(192, 0, 2, 99);
 
 // A different MAC address for each interface of each device.
 MacAddress mac(std::uint32_t device, std::uint32_t index) {
-    return MacAddress{{
-        0x00,
-        0x00,
-        0x5E,
-        0x00,
-        static_cast<std::uint8_t>(device),
-        static_cast<std::uint8_t>(index),
-    }};
+    return MacAddress{
+        {
+            0x00,
+            0x00,
+            0x5E,
+            0x00,
+            static_cast<std::uint8_t>(device),
+            static_cast<std::uint8_t>(index),
+        },
+    };
 }
 
 InterfaceConfig interface(std::uint32_t device, std::uint32_t index,
