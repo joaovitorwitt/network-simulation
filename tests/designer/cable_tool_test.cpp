@@ -84,7 +84,7 @@ TEST_CASE("a cable can start on a chosen port of a switch", "[designer][cable]")
 TEST_CASE("the menu lists only the free ports", "[designer][cable]") {
     design::Document doc;
     const DeviceId sw = design::add_switch(doc, {0.0f, 0.0f});
-    REQUIRE(design::set_port_count(doc, sw, 3));
+    REQUIRE(design::set_interface_count(doc, sw, 3));
     const DeviceId pc1 = design::add_host(doc, {200.0f, 0.0f});
     const DeviceId pc2 = design::add_host(doc, {200.0f, 100.0f});
     REQUIRE(design::connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{sw, 0}));
@@ -104,7 +104,7 @@ TEST_CASE("the menu lists only the free ports", "[designer][cable]") {
 TEST_CASE("one free port left: no menu", "[designer][cable]") {
     design::Document doc;
     const DeviceId sw = design::add_switch(doc, {0.0f, 0.0f});
-    REQUIRE(design::set_port_count(doc, sw, 2));
+    REQUIRE(design::set_interface_count(doc, sw, 2));
     const DeviceId pc1 = design::add_host(doc, {200.0f, 0.0f});
     const DeviceId pc2 = design::add_host(doc, {200.0f, 100.0f});
     REQUIRE(design::connect(doc, LinkEndpoint{pc1, 0}, LinkEndpoint{sw, 0}));

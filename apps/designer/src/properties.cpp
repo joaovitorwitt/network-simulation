@@ -83,7 +83,7 @@ Result<std::uint32_t> parse_queue_capacity(std::string_view text) {
 }
 
 // A switch's port count: a whole number. Whether it is in range, and whether
-// the ports that would go are free, is for set_port_count to say.
+// the ports that would go are free, is for set_interface_count to say.
 Result<std::uint32_t> parse_port_count(std::string_view text) {
     std::string_view rest = text;
     const std::optional<std::uint64_t> value = read_number(rest);
@@ -128,7 +128,7 @@ Result<void> apply_device_field(design::Document& doc, DeviceId device, Field fi
             if (!count) {
                 return count.error();
             }
-            return design::set_port_count(doc, device, count.value());
+            return design::set_interface_count(doc, device, count.value());
         }
         case Field::Delay:
         case Field::QueueCapacity:

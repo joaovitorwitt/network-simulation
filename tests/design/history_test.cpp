@@ -110,6 +110,12 @@ TEST_CASE("every kind of operation can be undone and redone", "[design][history]
                                                         make_ipv4_address(192, 168, 1, 1)));
         });
     }
+    SECTION("add, change and remove a route") {
+        check_undo_redo([](Document& doc) {
+            const DeviceId router = netsim::design::add_router(doc, {300.0f, 300.0f});
+            REQUIRE(netsim::design::add_route(doc, router, "198.51.100.0/24", "192.0.2.254"));
+        });
+    }
     SECTION("set a link's speed") {
         check_undo_redo([](Document& doc) {
             REQUIRE(netsim::design::set_link_speed(doc, LinkId{1}, LinkSpeed::Mbps10));
@@ -125,8 +131,9 @@ TEST_CASE("every kind of operation can be undone and redone", "[design][history]
             [](Document& doc) { REQUIRE(netsim::design::set_queue_capacity(doc, LinkId{1}, 3)); });
     }
     SECTION("set a switch's port count") {
-        check_undo_redo(
-            [](Document& doc) { REQUIRE(netsim::design::set_port_count(doc, DeviceId{3}, 24)); });
+        check_undo_redo([](Document& doc) {
+            REQUIRE(netsim::design::set_interface_count(doc, DeviceId{3}, 24));
+        });
     }
 }
 
@@ -252,4 +259,18 @@ TEST_CASE("clear forgets every step", "[design][history]") {
     netsim::design::clear(history);
     CHECK(!can_undo(history));
     CHECK(!can_redo(history));
+}
+
+TEST_CASE("undoing a route change brings the old route back", "[design][history][router]") {
+    Document doc;
+    History history;
+    const DeviceId router = netsim::design::add_router(doc, {0.0f, 0.0f});
+    REQUIRE(netsim::design::add_route(doc, router, "198.51.100.0/24", "192.0.2.254"));
+    const Document before = doc;
+
+    REQUIRE(netsim::design::set_route(doc, router, 0, "203.0.113.0/24", "192.0.2.253"));
+    REQUIRE(record_if_changed(history, before, doc));
+
+    REQUIRE(undo(history, doc));
+    CHECK(doc == before);
 }

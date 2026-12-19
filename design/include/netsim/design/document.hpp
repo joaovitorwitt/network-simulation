@@ -45,10 +45,12 @@
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace netsim::design {
 
@@ -96,7 +98,7 @@ struct Document {
 // first free name among "PC-1", "PC-2", ..., and has one interface, "eth0".
 DeviceId add_host(Document& doc, Position position);
 
-// How many ports a new switch has, and how many set_port_count allows. Eight
+// How many ports a new switch has, and how many set_interface_count allows. Eight
 // is a common size for a small unmanaged switch and fits on a diagram; 48 is
 // the largest common size of a single rack switch.
 inline constexpr std::uint32_t SwitchDefaultPortCount = 8;
@@ -110,12 +112,26 @@ inline constexpr std::uint32_t SwitchMaxPortCount = 48;
 // and no default gateway: it forwards frames, it does not send packets.
 DeviceId add_switch(Document& doc, Position position);
 
-// Gives a switch count ports, adding or removing them at the end: the ports
-// that stay keep their names, addresses and cables. Fails when the device does
-// not exist or is not a switch (a host keeps its one interface), when count
-// is outside SwitchMinPortCount..SwitchMaxPortCount, or when a port that
-// would go has a cable ("port7 has a cable: remove it first").
-Result<void> set_port_count(Document& doc, DeviceId device, std::uint32_t count);
+// How many interfaces a new router has, and how many set_interface_count
+// allows. Two is the least that routes between two subnets; 16 is plenty for a
+// diagram.
+inline constexpr std::uint32_t RouterDefaultInterfaceCount = 2;
+inline constexpr std::uint32_t RouterMinInterfaceCount = 2;
+inline constexpr std::uint32_t RouterMaxInterfaceCount = 16;
+
+// Adds a router at position and returns its id. The router is named after the
+// first free name among "R-1", "R-2", ..., and has RouterDefaultInterfaceCount
+// interfaces named "eth0", "eth1", ..., without addresses (validate() warns
+// about each cabled or not, until it is set) and without static routes. A
+// router has no default gateway: its default route is a route to 0.0.0.0/0.
+DeviceId add_router(Document& doc, Position position);
+
+// Gives a switch count ports, or a router count interfaces, adding or removing
+// them at the end: the ones that stay keep their names, addresses and cables.
+// Fails when the device does not exist or is a host (which keeps its one
+// interface), when count is outside the limits of its kind, or when an
+// interface that would go has a cable ("port7 has a cable: remove it first").
+Result<void> set_interface_count(Document& doc, DeviceId device, std::uint32_t count);
 
 // Moves a device. Fails when it does not exist.
 Result<void> move_device(Document& doc, DeviceId device, Position position);
@@ -158,10 +174,30 @@ Result<void> remove_link(Document& doc, LinkId link);
 Result<void> set_interface_ipv4(Document& doc, DeviceId device, std::uint32_t interface_index,
                                 std::optional<Ipv4Prefix> ipv4);
 
-// Sets a device's default gateway; empty removes it. Fails when the device
-// does not exist or is a switch.
+// Sets a host's default gateway; empty removes it. Fails when the device
+// does not exist, or is a switch or a router.
 Result<void> set_default_gateway(Document& doc, DeviceId device,
                                  std::optional<Ipv4Address> gateway);
+
+// The static routes of a router, kept in the order they were entered (a table
+// view may sort them). Both texts are what a person typed: the destination as
+// a prefix, "198.51.100.0/24", and the next hop as an address, "192.0.2.254".
+// They fail, saying what is wrong, when the text cannot be read, when the
+// device does not exist or is not a router, or when there is no route at
+// index. A route that can be read but is wrong for the network (host bits set,
+// a repeated destination, a next hop on no subnet of the router) is accepted
+// and reported by validate().
+
+// Adds a route after the ones the router has.
+Result<void> add_route(Document& doc, DeviceId router, std::string_view destination,
+                       std::string_view next_hop);
+
+// Replaces the route at index.
+Result<void> set_route(Document& doc, DeviceId router, std::size_t index,
+                       std::string_view destination, std::string_view next_hop);
+
+// Removes the route at index; the ones after it move up.
+Result<void> remove_route(Document& doc, DeviceId router, std::size_t index);
 
 // Sets a link's speed. Fails when the link does not exist, or when speed is not
 // one of the LinkSpeed values.
