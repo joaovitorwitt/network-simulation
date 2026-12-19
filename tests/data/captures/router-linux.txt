@@ -1,0 +1,148 @@
+
+== ping
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 4 198.51.100.1
+PING 198.51.100.1 (198.51.100.1) 56(84) bytes of data.
+64 bytes from 198.51.100.1: icmp_seq=1 ttl=63 time=0.072 ms
+64 bytes from 198.51.100.1: icmp_seq=2 ttl=63 time=0.061 ms
+64 bytes from 198.51.100.1: icmp_seq=3 ttl=63 time=0.061 ms
+64 bytes from 198.51.100.1: icmp_seq=4 ttl=63 time=0.063 ms
+
+--- 198.51.100.1 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3052ms
+rtt min/avg/max/mdev = 0.061/0.064/0.072/0.004 ms
+
+== ttl
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 4 -t 1 198.51.100.1
+PING 198.51.100.1 (198.51.100.1) 56(84) bytes of data.
+From 192.0.2.254 icmp_seq=1 Time to live exceeded
+From 192.0.2.254 icmp_seq=2 Time to live exceeded
+From 192.0.2.254 icmp_seq=3 Time to live exceeded
+From 192.0.2.254 icmp_seq=4 Time to live exceeded
+
+--- 198.51.100.1 ping statistics ---
+4 packets transmitted, 0 received, +4 errors, 100% packet loss, time 3067ms
+
+
+== ttl-big
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 1 -t 1 -s 1000 198.51.100.1
+PING 198.51.100.1 (198.51.100.1) 1000(1028) bytes of data.
+From 192.0.2.254 icmp_seq=1 Time to live exceeded
+
+--- 198.51.100.1 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+
+== noroute
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 4 203.0.113.9
+PING 203.0.113.9 (203.0.113.9) 56(84) bytes of data.
+From 192.0.2.254 icmp_seq=1 Destination Net Unreachable
+From 192.0.2.254 icmp_seq=2 Destination Net Unreachable
+From 192.0.2.254 icmp_seq=3 Destination Net Unreachable
+From 192.0.2.254 icmp_seq=4 Destination Net Unreachable
+
+--- 203.0.113.9 ping statistics ---
+4 packets transmitted, 0 received, +4 errors, 100% packet loss, time 3074ms
+
+
+== absent
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 3 198.51.100.99
+PING 198.51.100.99 (198.51.100.99) 56(84) bytes of data.
+From 192.0.2.254 icmp_seq=1 Destination Host Unreachable
+From 192.0.2.254 icmp_seq=2 Destination Host Unreachable
+From 192.0.2.254 icmp_seq=3 Destination Host Unreachable
+
+--- 198.51.100.99 ping statistics ---
+3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2045ms
+pipe 3
+
+== own
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+default via 198.51.100.254 dev veth-b 
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 4 198.51.100.254
+PING 198.51.100.254 (198.51.100.254) 56(84) bytes of data.
+64 bytes from 198.51.100.254: icmp_seq=1 ttl=64 time=0.052 ms
+64 bytes from 198.51.100.254: icmp_seq=2 ttl=64 time=0.052 ms
+64 bytes from 198.51.100.254: icmp_seq=3 ttl=64 time=0.052 ms
+64 bytes from 198.51.100.254: icmp_seq=4 ttl=64 time=0.050 ms
+
+--- 198.51.100.254 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3065ms
+rtt min/avg/max/mdev = 0.050/0.051/0.052/0.000 ms
+
+== nogateway
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 dev r1-b proto kernel scope link src 198.51.100.254 
+netsim-b$ ip route
+198.51.100.0/24 dev veth-b proto kernel scope link src 198.51.100.1 
+netsim-a$ ping -n -c 4 -W 2 198.51.100.1
+PING 198.51.100.1 (198.51.100.1) 56(84) bytes of data.
+
+--- 198.51.100.1 ping statistics ---
+4 packets transmitted, 0 received, 100% packet loss, time 3071ms
+
+
+== loop
+netsim-r1$ ip route
+192.0.2.0/24 dev r1-a proto kernel scope link src 192.0.2.254 
+198.51.100.0/24 via 203.0.113.2 dev r1-b 
+203.0.113.0/24 dev r1-b proto kernel scope link src 203.0.113.1 
+netsim-r2$ ip route
+192.0.2.0/24 via 203.0.113.1 dev r2-a 
+198.51.100.0/24 via 203.0.113.1 dev r2-a 
+203.0.113.0/24 dev r2-a proto kernel scope link src 203.0.113.2 
+netsim-a$ ping -n -c 1 -W 2 198.51.100.1
+PING 198.51.100.1 (198.51.100.1) 56(84) bytes of data.
+From 203.0.113.2 icmp_seq=1 Time to live exceeded
+
+--- 198.51.100.1 ping statistics ---
+1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms
+
+
+== router settings (netsim-r1)
+net.ipv4.ip_forward = 1
+net.ipv4.ip_default_ttl = 64
+net.ipv4.icmp_ratelimit = 1000
+net.ipv4.icmp_ratemask = 6168
+net.ipv4.icmp_msgs_per_sec = 1000
+net.ipv4.icmp_msgs_burst = 50
+net.ipv4.icmp_errors_use_inbound_ifaddr = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.all.rp_filter = 2
+net.ipv4.conf.all.arp_ignore = 0
+net.ipv4.neigh.r1-b.retrans_time_ms = 1000
+net.ipv4.neigh.r1-b.mcast_solicit = 3
