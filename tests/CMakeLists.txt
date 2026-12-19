@@ -43,6 +43,7 @@ add_executable(netsim_tests
     core/router_test.cpp
     core/sim_time_test.cpp
     core/simulation_test.cpp
+    core/subnet_warnings_test.cpp
     core/switch_loop_test.cpp
     core/switch_test.cpp
     exceptions_test.cpp

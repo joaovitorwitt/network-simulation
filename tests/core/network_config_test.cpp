@@ -235,6 +235,8 @@ TEST_CASE("Hosts with IPv4 addresses, or without, have no problem", "[network_co
     NetworkConfig config = two_hosts_with_ipv4();
     config.devices[0].interfaces[0].ipv4.reset();
     config.devices[1].default_gateway = doc_ip(254);
+    // No cable: on one, nothing having the gateway's address would be a warning.
+    config.links.clear();
     CHECK(validate(config).empty());
 }
 
@@ -288,12 +290,20 @@ TEST_CASE("On a /31 or /32 every address is a host address", "[network_config]")
     config.devices[0].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(0), 31};
     config.devices[1].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(1), 31};
     CHECK(validate(config).empty());
-    CHECK(problems_with_address({doc_ip(255), 32}).empty());
+
+    // No cable: on one, a /32 next to a /31 would be a SubnetMismatch.
+    config.links.clear();
+    config.devices[1].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(255), 32};
+    CHECK(validate(config).empty());
 }
 
 TEST_CASE("An IPv4 address used twice is a warning on the later interface", "[network_config]") {
     // A different prefix length does not make it a different address.
-    const std::vector<Problem> problems = problems_with_address({doc_ip(1), 25});
+    // No cable, which would add the warning about the different subnets.
+    NetworkConfig config = two_hosts_with_ipv4();
+    config.links.clear();
+    config.devices[1].interfaces[0].ipv4 = Ipv4Prefix{doc_ip(1), 25};
+    const std::vector<Problem> problems = validate(config);
     require_one_device_problem(problems, ProblemKind::DuplicateIpv4Address, 2, Severity::Warning);
     CHECK_FALSE(has_errors(problems));
 }

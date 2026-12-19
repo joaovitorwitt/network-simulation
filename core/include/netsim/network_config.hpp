@@ -164,6 +164,13 @@ enum class ProblemKind : std::uint8_t {
     RoutePrefixHostBits,        // a route's destination has host bits set: 192.0.2.1/24
     DuplicateRoutePrefix,       // an earlier route of the router has the same destination
     RouteNextHopNotConnected,   // no interface's subnet contains the next hop
+    // Between devices: the interfaces on one network (all warnings)
+    SubnetMismatch,     // an interface of the same network is on a different subnet
+    OverlappingSubnets, // an interface of another network is on an overlapping subnet
+    GatewayNotFound,    // nothing on the host's network has the gateway's address
+    GatewayNotRouter,   // the gateway's address belongs to a host
+    NextHopNotFound,    // nothing on the route's network has the next hop's address
+    NextHopNotRouter,   // the next hop's address belongs to a host
     // Links
     DuplicateLinkId,        // an earlier link has the same id
     MissingDevice,          // an end names a device that does not exist
@@ -220,7 +227,8 @@ struct Problem {
 // Linux requires when no interface is given ("Nexthop has invalid gateway");
 // whether a device answers at that address is not checked here.
 //
-// Loops of switches come last, as warnings: running one is the lesson. With
+// Loops of switches come after the links, as warnings: running one is the
+// lesson. With
 // no spanning tree protocol (out of version 1), a broadcast frame that enters
 // a loop is copied around it forever (Kurose and Ross, 8th ed., 6.4.3). The
 // links between switches are taken in list order, each joining two groups of
@@ -231,7 +239,31 @@ struct Problem {
 // switches give one, and four switches all joined to each other give three
 // (six links, of which three join groups). Every other loop is made of these.
 // Only links with no error of their own count.
+//
+// Last come the warnings that compare devices on the same network (see
+// broadcast_domains below), device by device in list order: its interfaces,
+// then its default gateway, then its static routes. Two interfaces of one
+// network on different subnets are a SubnetMismatch; two interfaces of
+// different networks on overlapping subnets are OverlappingSubnets (two of
+// one router are the error above instead). A gateway or a next hop that is on
+// a connected subnet must also be an address some router of that network has.
+// An interface with no cable is left out of all of these, so that a network
+// being drawn is not full of warnings. A host without a gateway is normal and
+// gets no warning.
 [[nodiscard]] std::vector<Problem> validate(const NetworkConfig& config);
+
+// The interfaces that reach each other without a router, called a broadcast
+// domain: a broadcast frame sent by one of them arrives at all the others
+// (Kurose and Ross, 8th ed., 6.4.3). A cable joins its two ends, and a switch
+// joins all its ports; a router's interfaces stay apart, and so do a host's. An
+// interface with no cable is alone, except a switch port, which is with the
+// other ports of its switch.
+//
+// Every interface is in exactly one domain. Domains are in the order of their
+// first interface, and the interfaces of each in the order of the device list
+// (ADR-0003). Links with an error are ignored.
+using BroadcastDomain = std::vector<LinkEndpoint>;
+[[nodiscard]] std::vector<BroadcastDomain> broadcast_domains(const NetworkConfig& config);
 
 // True when at least one problem is an error, so the network cannot run.
 [[nodiscard]] bool has_errors(std::span<const Problem> problems);
