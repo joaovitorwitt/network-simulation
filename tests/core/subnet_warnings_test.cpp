@@ -47,8 +47,14 @@ constexpr Ipv4Address Nobody = make_ipv4_address(192, 0, 2, 99);
 
 // A different MAC address for each interface of each device.
 MacAddress mac(std::uint32_t device, std::uint32_t index) {
-    return MacAddress{{0x00, 0x00, 0x5E, 0x00, static_cast<std::uint8_t>(device),
-                       static_cast<std::uint8_t>(index)}};
+    return MacAddress{{
+        0x00,
+        0x00,
+        0x5E,
+        0x00,
+        static_cast<std::uint8_t>(device),
+        static_cast<std::uint8_t>(index),
+    }};
 }
 
 InterfaceConfig interface(std::uint32_t device, std::uint32_t index,
@@ -112,13 +118,19 @@ NetworkConfig two_hosts(DeviceConfig a, DeviceConfig b) {
 // whose other side is a cable to C (5). Every host has its gateway.
 NetworkConfig scenario() {
     NetworkConfig config;
-    config.devices = {host(1, "a", IpA), host(2, "b", IpB), ethernet_switch(3, "sw"), router(4),
-                      host(5, "c", IpC)};
+    config.devices = {
+        host(1, "a", IpA), host(2, "b", IpB), ethernet_switch(3, "sw"),
+        router(4),         host(5, "c", IpC),
+    };
     config.devices[0].default_gateway = IpR0;
     config.devices[1].default_gateway = IpR0;
     config.devices[4].default_gateway = IpR1;
-    config.links = {cable(1, end(1), end(3, 0)), cable(2, end(2), end(3, 1)),
-                    cable(3, end(4, 0), end(3, 2)), cable(4, end(4, 1), end(5))};
+    config.links = {
+        cable(1, end(1), end(3, 0)),
+        cable(2, end(2), end(3, 1)),
+        cable(3, end(4, 0), end(3, 2)),
+        cable(4, end(4, 1), end(5)),
+    };
     return config;
 }
 
@@ -132,7 +144,7 @@ void require_warning(const NetworkConfig& config, ProblemKind kind, std::uint32_
     CHECK(problems[0].severity == Severity::Warning);
     CHECK(problems[0].device == DeviceId{device});
     CHECK(problems[0].message.find(text) != std::string::npos);
-    CHECK_FALSE(has_errors(problems));
+    CHECK(!has_errors(problems));
 }
 
 } // namespace
@@ -146,10 +158,16 @@ TEST_CASE("broadcast_domains: two hosts on a cable are one domain") {
 
 TEST_CASE("broadcast_domains: switches join all their ports") {
     NetworkConfig config;
-    config.devices = {host(1, "a", IpA), ethernet_switch(2, "sw1"), ethernet_switch(3, "sw2"),
-                      host(4, "b", IpB), host(5, "c", IpC)};
-    config.links = {cable(1, end(1), end(2, 0)), cable(2, end(2, 3), end(3, 3)),
-                    cable(3, end(3, 0), end(4)), cable(4, end(3, 1), end(5))};
+    config.devices = {
+        host(1, "a", IpA), ethernet_switch(2, "sw1"), ethernet_switch(3, "sw2"),
+        host(4, "b", IpB), host(5, "c", IpC),
+    };
+    config.links = {
+        cable(1, end(1), end(2, 0)),
+        cable(2, end(2, 3), end(3, 3)),
+        cable(3, end(3, 0), end(4)),
+        cable(4, end(3, 1), end(5)),
+    };
     const std::vector<BroadcastDomain> domains = broadcast_domains(config);
     REQUIRE(domains.size() == 1);
     CHECK(domains[0] == BroadcastDomain{end(1), end(2, 0), end(2, 1), end(2, 2), end(2, 3),
@@ -208,7 +226,7 @@ TEST_CASE("overlapping subnets on different networks are warned about") {
     CHECK(problems[1].kind == ProblemKind::OverlappingSubnets);
     CHECK(problems[1].device == DeviceId{4});
     CHECK(problems[0].message.find("different networks") != std::string::npos);
-    CHECK_FALSE(has_errors(problems));
+    CHECK(!has_errors(problems));
 
     // Without the second cable, those hosts are not checked.
     config.links.pop_back();

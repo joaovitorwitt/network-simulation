@@ -142,7 +142,8 @@ Running the local clang-tidy before pushing still catches most of the rest
 `clang-tidy -p <build folder> <files>`.
 
 Catch2 has two traps of its own: `REQUIRE_FALSE` inside a loop sets off
-`clang-analyzer-optin.core.EnumCastOutOfRange` in Catch2's header (write `REQUIRE(!x)`), and a
+`clang-analyzer-optin.core.EnumCastOutOfRange` in Catch2's header (write `REQUIRE(!x)`; the same
+happens with `CHECK_FALSE` at the end of a helper with several checks), and a
 test name that starts with `--` breaks `catch_discover_tests`.
 
 ## Continuous integration
