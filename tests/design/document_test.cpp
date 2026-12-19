@@ -24,6 +24,8 @@ using netsim::MacAddress;
 using netsim::Result;
 using netsim::validate;
 using netsim::design::add_host;
+using netsim::design::add_route;
+using netsim::design::add_router;
 using netsim::design::add_switch;
 using netsim::design::connect;
 using netsim::design::Document;
@@ -35,8 +37,10 @@ using netsim::design::move_device;
 using netsim::design::Position;
 using netsim::design::remove_device;
 using netsim::design::remove_link;
+using netsim::design::remove_route;
 using netsim::design::rename_device;
-using netsim::design::set_port_count;
+using netsim::design::set_interface_count;
+using netsim::design::set_route;
 using netsim::design::SwitchDefaultPortCount;
 using netsim::design::SwitchMaxPortCount;
 using netsim::design::SwitchMinPortCount;
@@ -412,32 +416,32 @@ TEST_CASE("hosts connect to a switch, each on the next free port", "[design][swi
     CHECK(validate(doc.network).empty());
 }
 
-TEST_CASE("set_port_count adds and removes ports at the end", "[design][switch]") {
+TEST_CASE("set_interface_count adds and removes ports at the end", "[design][switch]") {
     Document doc;
     const DeviceId sw = add_switch(doc, {});
     const DeviceId pc = add_host(doc, {});
     REQUIRE(connect(doc, LinkEndpoint{pc, 0}, LinkEndpoint{sw, 2}));
 
     SECTION("valid") {
-        REQUIRE(set_port_count(doc, sw, 24));
+        REQUIRE(set_interface_count(doc, sw, 24));
         const DeviceConfig& more = device(doc, sw);
         REQUIRE(more.interfaces.size() == 24);
         CHECK(more.interfaces[23].name == "port24");
         CHECK(more.interfaces[23].mac == interface_mac(sw, 23));
 
-        REQUIRE(set_port_count(doc, sw, SwitchMinPortCount + 1)); // port1..port3
+        REQUIRE(set_interface_count(doc, sw, SwitchMinPortCount + 1)); // port1..port3
         const DeviceConfig& fewer = device(doc, sw);
         REQUIRE(fewer.interfaces.size() == 3);
         CHECK(fewer.interfaces[2].name == "port3");
         // The cable on port3 is still there.
         CHECK(link_at(doc, sw, 2) != nullptr);
 
-        REQUIRE(set_port_count(doc, sw, SwitchMaxPortCount));
+        REQUIRE(set_interface_count(doc, sw, SwitchMaxPortCount));
         CHECK(validate(doc.network).empty());
     }
     SECTION("a port with a cable is not removed; nothing changes") {
         const Document before = doc;
-        const Result<void> result = set_port_count(doc, sw, 2);
+        const Result<void> result = set_interface_count(doc, sw, 2);
         REQUIRE_FALSE(result);
         CHECK(result.error().message ==
               "cannot give \"SW-1\" 2 ports: port3 has a cable: remove it first");
@@ -445,21 +449,22 @@ TEST_CASE("set_port_count adds and removes ports at the end", "[design][switch]"
     }
     SECTION("invalid counts and hosts: nothing changes") {
         const Document before = doc;
-        const Result<void> few = set_port_count(doc, sw, SwitchMinPortCount - 1);
+        const Result<void> few = set_interface_count(doc, sw, SwitchMinPortCount - 1);
         REQUIRE_FALSE(few);
         CHECK(few.error().message == "cannot give \"SW-1\" 1 ports: a switch has from 2 to 48");
-        CHECK_FALSE(set_port_count(doc, sw, SwitchMaxPortCount + 1));
-        const Result<void> host = set_port_count(doc, pc, 4);
+        CHECK_FALSE(set_interface_count(doc, sw, SwitchMaxPortCount + 1));
+        const Result<void> host = set_interface_count(doc, pc, 4);
         REQUIRE_FALSE(host);
         CHECK(host.error().message ==
-              "cannot change the ports of \"PC-1\": only a switch has ports");
+              "cannot change the interfaces of \"PC-1\": a host has exactly one");
         CHECK(doc == before);
     }
     SECTION("a device that does not exist") {
         const Document before = doc;
-        const Result<void> missing = set_port_count(doc, DeviceId{9}, 4);
+        const Result<void> missing = set_interface_count(doc, DeviceId{9}, 4);
         REQUIRE_FALSE(missing);
-        CHECK(missing.error().message == "cannot change the ports of device 9: it does not exist");
+        CHECK(missing.error().message ==
+              "cannot change the interfaces of device 9: it does not exist");
         CHECK(doc == before);
     }
 }
@@ -529,5 +534,119 @@ TEST_CASE("a switch has no address and no gateway", "[design][switch]") {
     REQUIRE_FALSE(gateway);
     CHECK(gateway.error().message ==
           "cannot set the gateway of \"SW-1\": a switch has no default gateway");
+    CHECK(doc == before);
+}
+
+// --- Routers -------------------------------------------------------------------
+
+TEST_CASE("a new router has a name, two interfaces and no settings", "[design][router]") {
+    Document doc;
+    const DeviceId id = add_router(doc, {10.0f, 20.0f});
+    const netsim::DeviceConfig* router = find_device(doc, id);
+    REQUIRE(router != nullptr);
+    CHECK(router->kind == netsim::DeviceKind::Router);
+    CHECK(router->name == "R-1");
+    REQUIRE(router->interfaces.size() == 2);
+    CHECK(router->interfaces[0].name == "eth0");
+    CHECK(router->interfaces[1].name == "eth1");
+    CHECK(router->interfaces[1].mac == netsim::design::interface_mac(id, 1));
+    CHECK_FALSE(router->interfaces[0].ipv4.has_value());
+    CHECK(router->routes.empty());
+    CHECK(doc.positions.at(id) == netsim::design::Position{10.0f, 20.0f});
+    CHECK(find_device(doc, add_router(doc, {0.0f, 0.0f}))->name == "R-2");
+}
+
+TEST_CASE("a router's interface count can be changed within 2 to 16", "[design][router]") {
+    Document doc;
+    const DeviceId router = add_router(doc, {0.0f, 0.0f});
+
+    REQUIRE(set_interface_count(doc, router, netsim::design::RouterMaxInterfaceCount));
+    REQUIRE(find_device(doc, router)->interfaces.size() == 16);
+    CHECK(find_device(doc, router)->interfaces[15].name == "eth15");
+    REQUIRE(set_interface_count(doc, router, netsim::design::RouterMinInterfaceCount));
+    CHECK(find_device(doc, router)->interfaces.size() == 2);
+
+    const Document before = doc;
+    const Result<void> few = set_interface_count(doc, router, 1);
+    REQUIRE_FALSE(few);
+    CHECK(few.error().message == "cannot give \"R-1\" 1 interfaces: a router has from 2 to 16");
+    CHECK_FALSE(set_interface_count(doc, router, 17));
+    CHECK(doc == before);
+}
+
+TEST_CASE("a router's interface with a cable is not removed", "[design][router]") {
+    Document doc;
+    const DeviceId router = add_router(doc, {0.0f, 0.0f});
+    const DeviceId pc = add_host(doc, {100.0f, 0.0f});
+    REQUIRE(set_interface_count(doc, router, 3));
+    REQUIRE(connect(doc, LinkEndpoint{router, 2}, LinkEndpoint{pc, 0}));
+
+    const Document before = doc;
+    const Result<void> result = set_interface_count(doc, router, 2);
+    REQUIRE_FALSE(result);
+    CHECK(result.error().message ==
+          "cannot give \"R-1\" 2 interfaces: eth2 has a cable: remove it first");
+    CHECK(doc == before);
+}
+
+TEST_CASE("a router has addresses but no default gateway", "[design][router]") {
+    Document doc;
+    const DeviceId router = add_router(doc, {0.0f, 0.0f});
+    const netsim::Ipv4Prefix address{netsim::make_ipv4_address(192, 0, 2, 1), 24};
+    CHECK(netsim::design::set_interface_ipv4(doc, router, 1, address));
+    CHECK_FALSE(netsim::design::set_default_gateway(doc, router, address.address));
+    CHECK_FALSE(find_device(doc, router)->default_gateway.has_value());
+}
+
+TEST_CASE("routes can be added, changed and removed", "[design][router]") {
+    Document doc;
+    const DeviceId router = add_router(doc, {0.0f, 0.0f});
+    const auto routes = [&] { return find_device(doc, router)->routes; };
+
+    REQUIRE(add_route(doc, router, "198.51.100.0/24", "192.0.2.254"));
+    REQUIRE(add_route(doc, router, "0.0.0.0/0", "192.0.2.253"));
+    REQUIRE(routes().size() == 2); // in the order entered
+    CHECK(netsim::to_string(routes()[0].destination) == "198.51.100.0/24");
+    CHECK(netsim::to_string(routes()[1].next_hop) == "192.0.2.253");
+
+    REQUIRE(set_route(doc, router, 0, "203.0.113.0/24", "192.0.2.252"));
+    CHECK(netsim::to_string(routes()[0].destination) == "203.0.113.0/24");
+    CHECK(netsim::to_string(routes()[0].next_hop) == "192.0.2.252");
+
+    REQUIRE(remove_route(doc, router, 0));
+    REQUIRE(routes().size() == 1);
+    CHECK(netsim::to_string(routes()[0].destination) == "0.0.0.0/0");
+
+    // Readable but wrong for the network: kept, and reported by validate().
+    CHECK(add_route(doc, router, "192.0.2.1/24", "192.0.2.254"));
+}
+
+TEST_CASE("route text that cannot be read gives the parser's message", "[design][router]") {
+    Document doc;
+    const DeviceId router = add_router(doc, {0.0f, 0.0f});
+    REQUIRE(add_route(doc, router, "198.51.100.0/24", "192.0.2.254"));
+    const Document before = doc;
+
+    const Result<void> prefix = add_route(doc, router, "198.51.100.0", "192.0.2.254");
+    REQUIRE_FALSE(prefix);
+    CHECK(prefix.error().message == netsim::parse_ipv4_prefix("198.51.100.0").error().message);
+    const Result<void> address = set_route(doc, router, 0, "198.51.100.0/24", "192.0.2.300");
+    REQUIRE_FALSE(address);
+    CHECK(address.error().message == netsim::parse_ipv4_address("192.0.2.300").error().message);
+    CHECK(doc == before);
+}
+
+TEST_CASE("routes need a router and an existing route", "[design][router]") {
+    Document doc;
+    const DeviceId pc = add_host(doc, {0.0f, 0.0f});
+    const DeviceId router = add_router(doc, {100.0f, 0.0f});
+    const Document before = doc;
+
+    CHECK_FALSE(add_route(doc, pc, "0.0.0.0/0", "192.0.2.1"));
+    CHECK_FALSE(add_route(doc, DeviceId{9}, "0.0.0.0/0", "192.0.2.1"));
+    CHECK_FALSE(set_route(doc, router, 0, "0.0.0.0/0", "192.0.2.1"));
+    const Result<void> missing = remove_route(doc, router, 0);
+    REQUIRE_FALSE(missing);
+    CHECK(missing.error().message == "\"R-1\" has no route 0");
     CHECK(doc == before);
 }

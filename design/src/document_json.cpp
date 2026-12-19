@@ -45,6 +45,9 @@ constexpr std::string_view GatewayKey = "default_gateway";
 constexpr std::string_view InterfacesKey = "interfaces";
 constexpr std::string_view MacKey = "mac";
 constexpr std::string_view Ipv4Key = "ipv4";
+constexpr std::string_view RoutesKey = "routes";
+constexpr std::string_view DestinationKey = "destination";
+constexpr std::string_view NextHopKey = "next_hop";
 constexpr std::string_view EndAKey = "a";
 constexpr std::string_view EndBKey = "b";
 constexpr std::string_view DeviceKey = "device";
@@ -55,6 +58,7 @@ constexpr std::string_view QueueKey = "queue_capacity";
 
 constexpr std::string_view HostKindName = "host";
 constexpr std::string_view SwitchKindName = "switch";
+constexpr std::string_view RouterKindName = "router";
 
 constexpr std::int64_t MaxId = std::numeric_limits<std::uint32_t>::max();
 
@@ -90,11 +94,10 @@ std::string_view kind_name(DeviceKind kind) {
         case DeviceKind::Switch:
             return SwitchKindName;
         case DeviceKind::Router:
-            break; // designs learn routers in #92
+            return RouterKindName;
     }
-    // A router, or not a DeviceKind value (a bug elsewhere). The file then reads
-    // back as a host, which is not the same document, so document_to_json
-    // refuses it.
+    // Not a DeviceKind value (a bug elsewhere). The file then reads back as a
+    // host, which is not the same document, so document_to_json refuses it.
     return HostKindName;
 }
 
@@ -124,6 +127,14 @@ Result<void> write_device(JsonArrayBuilder devices, const Document& doc,
         engine::data::json_set_string(entry, MacKey, to_string(interface.mac));
         if (interface.ipv4.has_value()) {
             engine::data::json_set_string(entry, Ipv4Key, to_string(*interface.ipv4));
+        }
+    }
+    if (!device.routes.empty()) {
+        const JsonArrayBuilder routes = engine::data::json_add_array(object, RoutesKey);
+        for (const RouteConfig& route : device.routes) {
+            const JsonObjectBuilder entry = engine::data::json_push_object(routes);
+            engine::data::json_set_string(entry, DestinationKey, to_string(route.destination));
+            engine::data::json_set_string(entry, NextHopKey, to_string(route.next_hop));
         }
     }
     return ok();
@@ -332,13 +343,20 @@ Result<std::vector<InterfaceConfig>> read_interfaces(const JsonValue& device, De
     if (!count) {
         return count.error();
     }
-    // The same limits as set_port_count, so every switch a file holds is one
+    // The same limits as set_interface_count, so every switch a file holds is one
     // the editor could have made.
     if (kind == DeviceKind::Switch &&
         (count.value() < SwitchMinPortCount || count.value() > SwitchMaxPortCount)) {
         const std::string message = "a switch has from " + std::to_string(SwitchMinPortCount) +
                                     " to " + std::to_string(SwitchMaxPortCount) + " ports, not " +
                                     std::to_string(count.value());
+        return error_at(list.value(), message);
+    }
+    if (kind == DeviceKind::Router &&
+        (count.value() < RouterMinInterfaceCount || count.value() > RouterMaxInterfaceCount)) {
+        const std::string message = "a router has from " + std::to_string(RouterMinInterfaceCount) +
+                                    " to " + std::to_string(RouterMaxInterfaceCount) +
+                                    " interfaces, not " + std::to_string(count.value());
         return error_at(list.value(), message);
     }
     std::vector<InterfaceConfig> interfaces;
@@ -371,9 +389,50 @@ Result<std::vector<InterfaceConfig>> read_interfaces(const JsonValue& device, De
     return interfaces;
 }
 
+Result<RouteConfig> read_route(const JsonValue& object) {
+    constexpr std::array<std::string_view, 2> Fields = {DestinationKey, NextHopKey};
+    if (const Result<void> checked = check_fields(object, Fields); !checked) {
+        return checked.error();
+    }
+    Result<Ipv4Prefix> destination =
+        text_field<Ipv4Prefix>(object, DestinationKey, parse_ipv4_prefix);
+    if (!destination) {
+        return destination.error();
+    }
+    Result<Ipv4Address> next_hop = text_field<Ipv4Address>(object, NextHopKey, parse_ipv4_address);
+    if (!next_hop) {
+        return next_hop.error();
+    }
+    return RouteConfig{.destination = destination.value(), .next_hop = next_hop.value()};
+}
+
+Result<std::vector<RouteConfig>> read_routes(const JsonValue& device) {
+    Result<JsonValue> list = field(device, RoutesKey);
+    if (!list) {
+        return list.error();
+    }
+    Result<std::size_t> count = convert(engine::data::json_array_size(list.value()));
+    if (!count) {
+        return count.error();
+    }
+    std::vector<RouteConfig> routes;
+    for (std::size_t i = 0; i < count.value(); ++i) {
+        Result<JsonValue> element = convert(engine::data::json_element(list.value(), i));
+        if (!element) {
+            return element.error();
+        }
+        Result<RouteConfig> route = read_route(element.value());
+        if (!route) {
+            return route.error();
+        }
+        routes.push_back(route.value());
+    }
+    return routes;
+}
+
 Result<LoadedDevice> read_device(const JsonValue& object) {
-    constexpr std::array<std::string_view, 6> Fields = {
-        IdKey, KindKey, NameKey, PositionKey, GatewayKey, InterfacesKey,
+    constexpr std::array<std::string_view, 7> Fields = {
+        IdKey, KindKey, NameKey, PositionKey, GatewayKey, InterfacesKey, RoutesKey,
     };
     if (const Result<void> checked = check_fields(object, Fields); !checked) {
         return checked.error();
@@ -393,14 +452,14 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
         device.config.kind = DeviceKind::Host;
     } else if (kind.value() == SwitchKindName) {
         device.config.kind = DeviceKind::Switch;
+    } else if (kind.value() == RouterKindName) {
+        device.config.kind = DeviceKind::Router;
     } else {
         Result<JsonValue> kind_value = field(object, KindKey);
         const std::string message = R"(unknown device kind ")" + kind.value() +
-                                    R"(" (this version knows "host" and "switch"))";
+                                    R"(" (this version knows "host", "switch" and "router"))";
         return kind_value ? error_at(kind_value.value(), message) : kind_value.error();
     }
-    const bool is_switch = device.config.kind == DeviceKind::Switch;
-
     Result<std::string> name = string_field(object, NameKey);
     if (!name) {
         return name.error();
@@ -414,9 +473,11 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
     device.position = position.value();
 
     if (engine::data::json_has_field(object, GatewayKey)) {
-        if (is_switch) {
+        if (device.config.kind != DeviceKind::Host) {
             Result<JsonValue> gateway_value = field(object, GatewayKey);
-            const std::string_view message = "a switch has no default gateway";
+            const std::string_view message = device.config.kind == DeviceKind::Switch
+                                                 ? "a switch has no default gateway"
+                                                 : "a router has no default gateway";
             return gateway_value ? error_at(gateway_value.value(), message) : gateway_value.error();
         }
         Result<Ipv4Address> gateway =
@@ -432,6 +493,19 @@ Result<LoadedDevice> read_device(const JsonValue& object) {
         return interfaces.error();
     }
     device.config.interfaces = std::move(interfaces.value());
+
+    if (engine::data::json_has_field(object, RoutesKey)) {
+        if (device.config.kind != DeviceKind::Router) {
+            Result<JsonValue> routes_value = field(object, RoutesKey);
+            const std::string_view message = "only a router has routes";
+            return routes_value ? error_at(routes_value.value(), message) : routes_value.error();
+        }
+        Result<std::vector<RouteConfig>> routes = read_routes(object);
+        if (!routes) {
+            return routes.error();
+        }
+        device.config.routes = std::move(routes.value());
+    }
     return device;
 }
 

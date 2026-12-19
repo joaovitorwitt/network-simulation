@@ -7,6 +7,7 @@
 #include <netsim/sim_time.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -66,9 +67,45 @@ std::string first_free_name(const Document& doc, std::string_view prefix) {
     }
 }
 
-// Port index 0 is "port1": ports are numbered from 1, as on a switch's front.
-std::string port_name(std::uint32_t interface_index) {
-    return "port" + std::to_string(interface_index + 1);
+// The name of a switch's or a router's interface. A switch's index 0 is "port1":
+// ports are numbered from 1, as on its front. A router's is "eth0", as Linux
+// numbers them.
+std::string interface_name(DeviceKind kind, std::uint32_t interface_index) {
+    if (kind == DeviceKind::Switch) {
+        return "port" + std::to_string(interface_index + 1);
+    }
+    return "eth" + std::to_string(interface_index);
+}
+
+// The router with this id, to change its routes, or why there is none.
+Result<DeviceConfig*> find_router(Document& doc, DeviceId id) {
+    DeviceConfig* device = find_device_mutable(doc, id);
+    if (device == nullptr) {
+        return Error{"cannot change the routes of " + describe_device(id) + ": it does not exist"};
+    }
+    if (device->kind != DeviceKind::Router) {
+        const std::string message =
+            "cannot change the routes of \"" + device->name + "\": only a router has routes";
+        return Error{message};
+    }
+    return device;
+}
+
+// The route two typed texts describe, or why they cannot be read.
+Result<RouteConfig> parse_route(std::string_view destination, std::string_view next_hop) {
+    const Result<Ipv4Prefix> prefix = parse_ipv4_prefix(destination);
+    if (!prefix) {
+        return prefix.error();
+    }
+    const Result<Ipv4Address> address = parse_ipv4_address(next_hop);
+    if (!address) {
+        return address.error();
+    }
+    return RouteConfig{.destination = prefix.value(), .next_hop = address.value()};
+}
+
+std::string no_route(const DeviceConfig& router, std::size_t index) {
+    return "\"" + router.name + "\" has no route " + std::to_string(index);
 }
 
 // Takes the next device id; asserts that one is left.
@@ -185,7 +222,7 @@ DeviceId add_switch(Document& doc, Position position) {
     device.id = take_device_id(doc);
     for (std::uint32_t index = 0; index < SwitchDefaultPortCount; ++index) {
         device.interfaces.push_back(
-            {port_name(index), interface_mac(device.id, index), std::nullopt});
+            {interface_name(device.kind, index), interface_mac(device.id, index), std::nullopt});
     }
 
     const DeviceId id = device.id;
@@ -194,24 +231,43 @@ DeviceId add_switch(Document& doc, Position position) {
     return id;
 }
 
-Result<void> set_port_count(Document& doc, DeviceId device, std::uint32_t count) {
+DeviceId add_router(Document& doc, Position position) {
+    DeviceConfig device;
+    device.kind = DeviceKind::Router;
+    device.name = first_free_name(doc, "R-");
+    device.id = take_device_id(doc);
+    for (std::uint32_t index = 0; index < RouterDefaultInterfaceCount; ++index) {
+        device.interfaces.push_back(
+            {interface_name(device.kind, index), interface_mac(device.id, index), std::nullopt});
+    }
+
+    const DeviceId id = device.id;
+    doc.network.devices.push_back(std::move(device));
+    doc.positions[id] = position;
+    return id;
+}
+
+Result<void> set_interface_count(Document& doc, DeviceId device, std::uint32_t count) {
     DeviceConfig* target = find_device_mutable(doc, device);
     if (target == nullptr) {
         const std::string message =
-            "cannot change the ports of " + describe_device(device) + ": it does not exist";
+            "cannot change the interfaces of " + describe_device(device) + ": it does not exist";
         return Error{message};
     }
-    if (target->kind != DeviceKind::Switch) {
+    if (target->kind == DeviceKind::Host) {
         const std::string message =
-            "cannot change the ports of \"" + target->name + "\": only a switch has ports";
+            "cannot change the interfaces of \"" + target->name + "\": a host has exactly one";
         return Error{message};
     }
+    const bool is_switch = target->kind == DeviceKind::Switch;
+    const std::uint32_t min = is_switch ? SwitchMinPortCount : RouterMinInterfaceCount;
+    const std::uint32_t max = is_switch ? SwitchMaxPortCount : RouterMaxInterfaceCount;
+    const std::string what = is_switch ? " ports" : " interfaces";
     const std::string refused =
-        "cannot give \"" + target->name + "\" " + std::to_string(count) + " ports: ";
-    if (count < SwitchMinPortCount || count > SwitchMaxPortCount) {
-        const std::string message = refused + "a switch has from " +
-                                    std::to_string(SwitchMinPortCount) + " to " +
-                                    std::to_string(SwitchMaxPortCount);
+        "cannot give \"" + target->name + "\" " + std::to_string(count) + what + ": ";
+    if (count < min || count > max) {
+        const std::string message = refused + (is_switch ? "a switch" : "a router") + " has from " +
+                                    std::to_string(min) + " to " + std::to_string(max);
         return Error{message};
     }
     const auto current = static_cast<std::uint32_t>(target->interfaces.size());
@@ -229,7 +285,7 @@ Result<void> set_port_count(Document& doc, DeviceId device, std::uint32_t count)
     }
     for (std::uint32_t index = current; index < count; ++index) {
         target->interfaces.push_back(
-            {port_name(index), interface_mac(device, index), std::nullopt});
+            {interface_name(target->kind, index), interface_mac(device, index), std::nullopt});
     }
     return ok();
 }
@@ -365,7 +421,57 @@ Result<void> set_default_gateway(Document& doc, DeviceId device,
             "cannot set the gateway of \"" + target->name + "\": a switch has no default gateway";
         return Error{message};
     }
+    if (target->kind == DeviceKind::Router) {
+        const std::string message = "cannot set the gateway of \"" + target->name +
+                                    "\": a router has a route to 0.0.0.0/0 instead";
+        return Error{message};
+    }
     target->default_gateway = gateway;
+    return ok();
+}
+
+Result<void> add_route(Document& doc, DeviceId router, std::string_view destination,
+                       std::string_view next_hop) {
+    Result<DeviceConfig*> target = find_router(doc, router);
+    if (!target) {
+        return target.error();
+    }
+    const Result<RouteConfig> route = parse_route(destination, next_hop);
+    if (!route) {
+        return route.error();
+    }
+    target.value()->routes.push_back(route.value());
+    return ok();
+}
+
+Result<void> set_route(Document& doc, DeviceId router, std::size_t index,
+                       std::string_view destination, std::string_view next_hop) {
+    Result<DeviceConfig*> target = find_router(doc, router);
+    if (!target) {
+        return target.error();
+    }
+    std::vector<RouteConfig>& routes = target.value()->routes;
+    if (index >= routes.size()) {
+        return Error{no_route(*target.value(), index)};
+    }
+    const Result<RouteConfig> route = parse_route(destination, next_hop);
+    if (!route) {
+        return route.error();
+    }
+    routes[index] = route.value();
+    return ok();
+}
+
+Result<void> remove_route(Document& doc, DeviceId router, std::size_t index) {
+    Result<DeviceConfig*> target = find_router(doc, router);
+    if (!target) {
+        return target.error();
+    }
+    std::vector<RouteConfig>& routes = target.value()->routes;
+    if (index >= routes.size()) {
+        return Error{no_route(*target.value(), index)};
+    }
+    routes.erase(routes.begin() + static_cast<std::ptrdiff_t>(index));
     return ok();
 }
 

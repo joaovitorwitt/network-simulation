@@ -240,7 +240,7 @@ TEST_CASE("a switch's port count is typed as a number", "[designer][properties]"
     CHECK(!designer::apply_field(doc, ports, "1"));
     CHECK(designer::field_text(doc, ports) == "24");
 
-    // A port with a cable cannot go: set_port_count's message stays with the
+    // A port with a cable cannot go: set_interface_count's message stays with the
     // field, and the switch keeps its ports.
     const DeviceId pc3 = design::add_host(doc, {300.0f, 200.0f});
     REQUIRE(design::connect(doc, netsim::LinkEndpoint{pc3, 0}, netsim::LinkEndpoint{sw, 23}));

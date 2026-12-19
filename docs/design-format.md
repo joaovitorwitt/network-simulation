@@ -96,11 +96,12 @@ next device is still 3, so an old reference to device 2 can never point at a dif
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | id | Unique among the devices. |
-| `kind` | string | `"host"` or `"switch"`. Routers (M4) will add a kind. |
+| `kind` | string | `"host"`, `"switch"` or `"router"`. |
 | `name` | string | Shown to people. Any UTF-8 text. |
 | `position` | object | `x` and `y`: where the device is drawn, in diagram units, y growing down. |
-| `default_gateway` | string | *Optional.* An IPv4 address, such as `"192.168.1.1"`. Never on a switch. |
-| `interfaces` | array | The device's network interfaces, in order (the first is index 0). A switch has from 2 to 48. |
+| `default_gateway` | string | *Optional.* An IPv4 address, such as `"192.168.1.1"`. Only on a host. |
+| `interfaces` | array | The device's network interfaces, in order (the first is index 0). A switch has from 2 to 48, a router from 2 to 16. |
+| `routes` | array | *Optional.* A router's static routes, in the order they were entered. Only on a router. |
 
 ### An interface
 
@@ -165,6 +166,62 @@ Switches came after the first files of version 1 were written, and the format di
 version for them: a file with only hosts reads and writes exactly as before, and a program that
 knows only hosts refuses a switch with `unknown device kind "switch"` rather than misreading it.
 
+### A route
+
+| Field | Type | Meaning |
+|---|---|---|
+| `destination` | string | The prefix the route is for, such as `"198.51.100.0/24"`. `"0.0.0.0/0"` is the default route. |
+| `next_hop` | string | The address of the router the packets go to, such as `"192.0.2.254"`. |
+
+### A router
+
+A router forwards IPv4 packets between subnets. It has no default gateway (it uses a route to
+`0.0.0.0/0`), and the routes to the subnets of its own interfaces are not stored, since they
+follow from the addresses. The editor names a new router's interfaces `eth0` and `eth1` and
+lets the user choose from 2 to 16. A router between two subnets, with one static route and
+nothing plugged in:
+
+```json
+{
+  "format_version": 1,
+  "next_device_id": 2,
+  "next_link_id": 1,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "router",
+      "name": "R-1",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:01:00",
+          "ipv4": "192.0.2.1/24"
+        },
+        {
+          "name": "eth1",
+          "mac": "02:00:00:00:01:01",
+          "ipv4": "198.51.100.1/24"
+        }
+      ],
+      "routes": [
+        {
+          "destination": "203.0.113.0/24",
+          "next_hop": "198.51.100.254"
+        }
+      ]
+    }
+  ],
+  "links": []
+}
+```
+
+Like switches, routers did not change the format version: no version of the program has been
+released yet.
+
 ### A link
 
 | Field | Type | Meaning |
@@ -191,7 +248,8 @@ lab.json: devices[0].interfaces[0].ipv4: invalid IPv4 prefix "10.0.0.300/24": ..
 It refuses what a design cannot hold: text that is not JSON, another version, missing, unknown
 or repeated fields, values of the wrong type or out of range, an id used twice, next ids that
 are not larger than every id, a link end naming a device or interface that does not exist, and
-a switch with an address, a gateway, or fewer than 2 or more than 48 ports.
+a switch with an address, a gateway, or fewer than 2 or more than 48 ports, a router with a
+gateway or fewer than 2 or more than 16 interfaces, and routes on anything but a router.
 
 It **accepts** a network with mistakes in it, such as two interfaces with the same MAC address
 or a link with both ends on one device. Those are problems of the network, not of the file: the

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <fstream>
 #include <ios>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -26,6 +27,8 @@ using netsim::ProblemKind;
 using netsim::Result;
 using netsim::validate;
 using netsim::design::add_host;
+using netsim::design::add_route;
+using netsim::design::add_router;
 using netsim::design::add_switch;
 using netsim::design::connect;
 using netsim::design::Document;
@@ -258,9 +261,9 @@ TEST_CASE("files that cannot be represented are refused, naming the place", "[de
     }
     SECTION("an unknown device kind") {
         const std::string message =
-            load_error(valid_file_with(R"("kind": "host")", R"("kind": "router")"));
+            load_error(valid_file_with(R"("kind": "host")", R"("kind": "hub")"));
         INFO(message);
-        CHECK(contains(message, R"(devices[0].kind: unknown device kind "router")"));
+        CHECK(contains(message, R"(devices[0].kind: unknown device kind "hub")"));
     }
     SECTION("a bad MAC address") {
         const std::string message =
@@ -352,7 +355,7 @@ TEST_CASE("the examples in docs/design-format.md load", "[design][json]") {
         // The example is written exactly as the program writes it.
         CHECK(to_json(loaded.value()) == example);
     }
-    CHECK(examples == 2);
+    CHECK(examples == 3);
 }
 
 // --- Switches ------------------------------------------------------------------
@@ -382,7 +385,7 @@ Document three_hosts_and_a_switch() {
 
 TEST_CASE("a design with a switch is saved and opened unchanged", "[design][json][switch]") {
     Document doc = three_hosts_and_a_switch();
-    REQUIRE(netsim::design::set_port_count(doc, DeviceId{4}, 12));
+    REQUIRE(netsim::design::set_interface_count(doc, DeviceId{4}, 12));
     const Result<Document> loaded = document_from_json(to_json(doc), "switch.json");
     REQUIRE(loaded);
     CHECK(loaded.value() == doc);
@@ -460,4 +463,114 @@ TEST_CASE("a switch with too few or too many ports is refused", "[design][json][
         INFO(message);
         CHECK(contains(message, "a switch has from 2 to 48 ports, not 49"));
     }
+}
+
+// --- Routers -------------------------------------------------------------------
+
+namespace {
+
+// The scenario of docs/roadmap.md, PC-A - SW-1 - R-1 - SW-2 - PC-B, on two
+// subnets, plus one static route so the file has one. Stored as
+// tests/data/designs/version-1-scenario.json.
+Document version_1_scenario() {
+    Document doc;
+    const DeviceId pc_a = add_host(doc, {0.0f, 0.0f});
+    const DeviceId sw_1 = add_switch(doc, {200.0f, 0.0f});
+    const DeviceId router = add_router(doc, {400.0f, 0.0f});
+    const DeviceId sw_2 = add_switch(doc, {600.0f, 0.0f});
+    const DeviceId pc_b = add_host(doc, {800.0f, 0.0f});
+    REQUIRE(rename_device(doc, pc_a, "PC-A"));
+    REQUIRE(rename_device(doc, pc_b, "PC-B"));
+
+    const auto address = [&](DeviceId device, std::uint32_t index, std::string_view text) {
+        REQUIRE(netsim::design::set_interface_ipv4(doc, device, index,
+                                                   netsim::parse_ipv4_prefix(text).value()));
+    };
+    address(pc_a, 0, "192.0.2.10/24");
+    address(router, 0, "192.0.2.1/24");
+    address(router, 1, "198.51.100.1/24");
+    address(pc_b, 0, "198.51.100.10/24");
+    REQUIRE(
+        netsim::design::set_default_gateway(doc, pc_a, netsim::make_ipv4_address(192, 0, 2, 1)));
+    REQUIRE(
+        netsim::design::set_default_gateway(doc, pc_b, netsim::make_ipv4_address(198, 51, 100, 1)));
+    REQUIRE(add_route(doc, router, "203.0.113.0/24", "198.51.100.254"));
+
+    REQUIRE(connect(doc, LinkEndpoint{pc_a, 0}, LinkEndpoint{sw_1, 0}));
+    REQUIRE(connect(doc, LinkEndpoint{sw_1, 1}, LinkEndpoint{router, 0}));
+    REQUIRE(connect(doc, LinkEndpoint{router, 1}, LinkEndpoint{sw_2, 0}));
+    REQUIRE(connect(doc, LinkEndpoint{sw_2, 1}, LinkEndpoint{pc_b, 0}));
+    return doc;
+}
+
+// The message of loading text, which must be refused.
+std::string refusal(const std::string& text) {
+    const Result<Document> loaded = document_from_json(text, "lab.json");
+    REQUIRE_FALSE(loaded);
+    return loaded ? std::string{} : loaded.error().message;
+}
+
+// text with the first `from` replaced by `to`.
+std::string replaced(std::string text, std::string_view from, std::string_view to) {
+    const std::size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("the version 1 scenario is saved and opened unchanged", "[design][json][router]") {
+    const Document doc = version_1_scenario();
+    const std::string expected =
+        read_text_file(std::string{NETSIM_TEST_DATA_DIR} + "/designs/version-1-scenario.json");
+    CHECK(to_json(doc) == expected);
+    const Result<Document> loaded = document_from_json(expected, "scenario.json");
+    REQUIRE(loaded);
+    CHECK(loaded.value() == doc);
+    CHECK_FALSE(netsim::has_errors(validate(loaded.value().network)));
+}
+
+TEST_CASE("router settings a file cannot have are refused", "[design][json][router]") {
+    const std::string text = to_json(version_1_scenario());
+
+    // Routes on a host, and on a switch.
+    CHECK(contains(refusal(replaced(text, R"("kind": "router")", R"("kind": "host")")),
+                   "only a router has routes"));
+    CHECK(
+        contains(refusal(replaced(text, R"("name": "PC-A",)", R"("name": "PC-A", "routes": [],)")),
+                 "devices[0].routes: only a router has routes"));
+    CHECK(
+        contains(refusal(replaced(text, R"("name": "SW-1",)", R"("name": "SW-1", "routes": [],)")),
+                 "devices[1].routes: only a router has routes"));
+
+    CHECK(contains(refusal(replaced(text, R"("name": "R-1",)",
+                                    R"("name": "R-1", "default_gateway": "192.0.2.10",)")),
+                   "devices[2].default_gateway: a router has no default gateway"));
+    CHECK(contains(refusal(replaced(text, R"("destination")", R"("metric": 1, "destination")")),
+                   "devices[2].routes[0]: unknown field \"metric\""));
+    CHECK(contains(refusal(replaced(text, "203.0.113.0/24", "203.0.113.0/33")),
+                   "devices[2].routes[0].destination:"));
+    CHECK(contains(refusal(replaced(text, "198.51.100.254", "198.51.100")),
+                   "devices[2].routes[0].next_hop:"));
+}
+
+TEST_CASE("a router with too few or too many interfaces is refused", "[design][json][router]") {
+    Document doc;
+    add_router(doc, {0.0f, 0.0f});
+    doc.network.devices[0].interfaces.pop_back();
+    const Result<std::string> one = document_to_json(doc);
+    REQUIRE_FALSE(one);
+    CHECK(contains(one.error().message, "a router has from 2 to 16 interfaces, not 1"));
+
+    for (std::uint32_t index = 1; index < 17; ++index) {
+        doc.network.devices[0].interfaces.push_back({
+            "eth" + std::to_string(index),
+            netsim::design::interface_mac(DeviceId{1}, index),
+            std::nullopt,
+        });
+    }
+    const Result<std::string> many = document_to_json(doc);
+    REQUIRE_FALSE(many);
+    CHECK(contains(many.error().message, "interfaces, not 17"));
 }
