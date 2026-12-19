@@ -84,8 +84,9 @@ Result<DeviceConfig*> find_router(Document& doc, DeviceId id) {
         return Error{"cannot change the routes of " + describe_device(id) + ": it does not exist"};
     }
     if (device->kind != DeviceKind::Router) {
-        return Error{"cannot change the routes of \"" + device->name +
-                     "\": only a router has routes"};
+        const std::string message =
+            "cannot change the routes of \"" + device->name + "\": only a router has routes";
+        return Error{message};
     }
     return device;
 }

@@ -564,9 +564,11 @@ TEST_CASE("a router with too few or too many interfaces is refused", "[design][j
     CHECK(contains(one.error().message, "a router has from 2 to 16 interfaces, not 1"));
 
     for (std::uint32_t index = 1; index < 17; ++index) {
-        doc.network.devices[0].interfaces.push_back(
-            {"eth" + std::to_string(index), netsim::design::interface_mac(DeviceId{1}, index),
-             std::nullopt});
+        doc.network.devices[0].interfaces.push_back({
+            "eth" + std::to_string(index),
+            netsim::design::interface_mac(DeviceId{1}, index),
+            std::nullopt,
+        });
     }
     const Result<std::string> many = document_to_json(doc);
     REQUIRE_FALSE(many);
