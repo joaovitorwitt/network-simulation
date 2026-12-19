@@ -223,6 +223,13 @@ const char* next_hop_fault(const DeviceConfig& device, Ipv4Address next_hop) {
     return connected ? nullptr : "is not on the subnet of any of its interfaces";
 }
 
+// "device 3 "r" route 0 (198.51.100.0/24 via 192.0.2.1)".
+std::string describe_route(const DeviceConfig& device, std::size_t k) {
+    return describe_device(device) + " route " + std::to_string(k) + " (" +
+           to_string(device.routes[k].destination) + " via " +
+           to_string(device.routes[k].next_hop) + ")";
+}
+
 void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
     if (device.routes.empty()) {
         return;
@@ -239,9 +246,7 @@ void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
     std::map<std::pair<Ipv4Address, std::uint8_t>, std::size_t> first_with_prefix;
     for (std::size_t k = 0; k < device.routes.size(); ++k) {
         const RouteConfig& route = device.routes[k];
-        const std::string where = describe_device(device) + " route " + std::to_string(k) + " (" +
-                                  to_string(route.destination) + " via " +
-                                  to_string(route.next_hop) + ")";
+        const std::string where = describe_route(device, k);
         if (route.destination.length > Ipv4MaxPrefixLength) {
             add_device_problem(problems, ProblemKind::Ipv4PrefixTooLong, Severity::Error, device.id,
                                where + ": the prefix length is more than 32");
@@ -403,6 +408,8 @@ struct SoundLink {
     LinkId id;
     std::size_t device_a = 0;
     std::size_t device_b = 0;
+    std::uint32_t interface_a = 0;
+    std::uint32_t interface_b = 0;
 };
 
 // Checks every link and returns those with no error, in list order.
@@ -442,10 +449,73 @@ std::vector<SoundLink> check_links(const NetworkConfig& config, const DeviceInde
             good.id = link.id;
             good.device_a = index.position.find(link.a.device)->second;
             good.device_b = index.position.find(link.b.device)->second;
+            good.interface_a = link.a.interface_index;
+            good.interface_b = link.b.interface_index;
             sound.push_back(good);
         }
     }
     return sound;
+}
+
+// --- Broadcast domains ----------------------------------------------------------
+
+// Union-find (Cormen et al., "Introduction to Algorithms", chapter 21): each
+// node points to a parent, and the nodes of one group lead to the same root.
+std::size_t find_root(std::vector<std::size_t>& parent, std::size_t node) {
+    while (parent[node] != node) {
+        // Path halving: point to the grandparent, so later searches are short.
+        parent[node] = parent[parent[node]];
+        node = parent[node];
+    }
+    return node;
+}
+
+// An interface by the position of its device in config.devices.
+struct InterfaceAt {
+    std::size_t device = 0;
+    std::size_t index = 0;
+};
+
+struct Domains {
+    std::vector<std::vector<InterfaceAt>> members; // one list per domain
+    std::vector<std::vector<std::size_t>> of;      // of[device][interface]: its domain
+};
+
+// The connected components of the graph whose nodes are the interfaces and
+// whose edges are the cables and the insides of the switches.
+Domains find_domains(const NetworkConfig& config, std::span<const SoundLink> links) {
+    // Interface i of device d is the node first_node[d] + i.
+    std::vector<std::size_t> first_node;
+    std::vector<std::size_t> parent;
+    for (const DeviceConfig& device : config.devices) {
+        const std::size_t first = parent.size();
+        first_node.push_back(first);
+        for (std::size_t i = 0; i < device.interfaces.size(); ++i) {
+            parent.push_back(device.kind == DeviceKind::Switch ? first : first + i);
+        }
+    }
+    for (const SoundLink& link : links) {
+        const std::size_t root_a = find_root(parent, first_node[link.device_a] + link.interface_a);
+        const std::size_t root_b = find_root(parent, first_node[link.device_b] + link.interface_b);
+        parent[root_b] = root_a;
+    }
+
+    // Numbered as they are first met, which gives the documented order.
+    Domains domains;
+    std::map<std::size_t, std::size_t> domain_of_root;
+    domains.of.resize(config.devices.size());
+    for (std::size_t d = 0; d < config.devices.size(); ++d) {
+        for (std::size_t i = 0; i < config.devices[d].interfaces.size(); ++i) {
+            const std::size_t root = find_root(parent, first_node[d] + i);
+            const auto [it, inserted] = domain_of_root.emplace(root, domains.members.size());
+            if (inserted) {
+                domains.members.emplace_back();
+            }
+            domains.members[it->second].push_back(InterfaceAt{d, i});
+            domains.of[d].push_back(it->second);
+        }
+    }
+    return domains;
 }
 
 // --- Loops of switches -----------------------------------------------------------
@@ -459,15 +529,6 @@ struct SwitchForest {
     std::vector<std::size_t> parent;                 // union-find: parent[i] == i at a root
     std::vector<std::vector<std::size_t>> neighbors; // tree edges, in the order they were added
 };
-
-std::size_t find_root(SwitchForest& forest, std::size_t device) {
-    while (forest.parent[device] != device) {
-        // Path halving: point to the grandparent, so later searches are short.
-        forest.parent[device] = forest.parent[forest.parent[device]];
-        device = forest.parent[device];
-    }
-    return device;
-}
 
 // The devices on the tree path from `from` to `to`, both included. They are
 // in the same tree. A breadth-first search in the order the neighbors were
@@ -533,8 +594,8 @@ void check_switch_loops(const NetworkConfig& config, std::span<const SoundLink> 
             config.devices[link.device_b].kind != DeviceKind::Switch) {
             continue;
         }
-        const std::size_t root_a = find_root(forest, link.device_a);
-        const std::size_t root_b = find_root(forest, link.device_b);
+        const std::size_t root_a = find_root(forest.parent, link.device_a);
+        const std::size_t root_b = find_root(forest.parent, link.device_b);
         if (root_a != root_b) {
             forest.parent[root_b] = root_a;
             forest.neighbors[link.device_a].push_back(link.device_b);
@@ -554,6 +615,164 @@ void check_switch_loops(const NetworkConfig& config, std::span<const SoundLink> 
     }
 }
 
+// --- Devices of the same network -------------------------------------------------
+
+// The domain of an interface that has a cable (or, on a switch, ports beside
+// it); nothing for an interface that is alone.
+const std::vector<InterfaceAt>* cabled_domain(const Domains& domains, std::size_t device,
+                                              std::size_t index) {
+    const std::vector<InterfaceAt>& members = domains.members[domains.of[device][index]];
+    return members.size() > 1 ? &members : nullptr;
+}
+
+// The address an interface takes part with, or nullptr: switch ports have none
+// (one that does is an error).
+const Ipv4Prefix* domain_ipv4(const NetworkConfig& config, const InterfaceAt& at) {
+    const DeviceConfig& device = config.devices[at.device];
+    return device.kind == DeviceKind::Switch ? nullptr : sound_ipv4(device.interfaces[at.index]);
+}
+
+// Compares one interface with the earlier ones: those of its own network must
+// be on its subnet, those of other networks must not overlap it. At most one
+// warning of each kind, naming the first interface it clashes with.
+void check_interface_subnet(const NetworkConfig& config, const Domains& domains,
+                            const InterfaceAt& at, std::vector<Problem>& problems) {
+    const Ipv4Prefix* ipv4 = domain_ipv4(config, at);
+    if (ipv4 == nullptr || cabled_domain(domains, at.device, at.index) == nullptr) {
+        return;
+    }
+    const DeviceConfig& device = config.devices[at.device];
+    bool mismatch_found = false;
+    bool overlap_found = false;
+    for (std::size_t d = 0; d <= at.device; ++d) {
+        const std::size_t end = d == at.device ? at.index : config.devices[d].interfaces.size();
+        for (std::size_t i = 0; i < end; ++i) {
+            const Ipv4Prefix* other = domain_ipv4(config, InterfaceAt{d, i});
+            if (other == nullptr || cabled_domain(domains, d, i) == nullptr) {
+                continue;
+            }
+            const bool same_domain = domains.of[d][i] == domains.of[at.device][at.index];
+            const std::string both =
+                describe_interface(device, at.index) + ": " + to_string(*ipv4) + " and " +
+                describe_interface(config.devices[d], i) + " " + to_string(*other);
+            if (same_domain && !mismatch_found &&
+                (ipv4->length != other->length ||
+                 network_address(*ipv4) != network_address(*other))) {
+                mismatch_found = true;
+                add_device_problem(
+                    problems, ProblemKind::SubnetMismatch, Severity::Warning, device.id,
+                    both + " are on one network but on different subnets: some "
+                           "packets between them will go to the gateway, or nowhere");
+            }
+            // Two interfaces of one router are already an error.
+            const bool same_router = d == at.device && device.kind == DeviceKind::Router;
+            if (!same_domain && !same_router && !overlap_found && subnets_overlap(*ipv4, *other)) {
+                overlap_found = true;
+                add_device_problem(problems, ProblemKind::OverlappingSubnets, Severity::Warning,
+                                   device.id,
+                                   both + " overlap but are on different networks: packets for "
+                                          "one cannot reach the other");
+            }
+        }
+    }
+}
+
+// Who has an address that a device expects to find next to it: on the networks
+// of its interfaces whose subnet contains the address.
+struct Neighbor {
+    bool looked = false;                   // some such interface has a cable
+    bool router = false;                   // a router has the address
+    std::optional<InterfaceAt> not_router; // the first host that has it
+};
+
+Neighbor find_neighbor(const NetworkConfig& config, const Domains& domains, std::size_t device,
+                       Ipv4Address address) {
+    Neighbor result;
+    for (std::size_t i = 0; i < config.devices[device].interfaces.size(); ++i) {
+        const Ipv4Prefix* ipv4 = sound_ipv4(config.devices[device].interfaces[i]);
+        const std::vector<InterfaceAt>* members = cabled_domain(domains, device, i);
+        if (ipv4 == nullptr || members == nullptr || !contains(*ipv4, address)) {
+            continue;
+        }
+        result.looked = true;
+        for (const InterfaceAt& at : *members) {
+            const Ipv4Prefix* other = domain_ipv4(config, at);
+            if (other == nullptr || other->address != address) {
+                continue;
+            }
+            if (config.devices[at.device].kind == DeviceKind::Router) {
+                result.router = true;
+            } else if (!result.not_router.has_value()) {
+                result.not_router = at;
+            }
+        }
+    }
+    return result;
+}
+
+// One of the two warnings about an address that should be a router's, or none.
+void check_neighbor(const NetworkConfig& config, const Neighbor& neighbor, DeviceId device,
+                    const std::string& what, ProblemKind not_found, ProblemKind not_router,
+                    std::vector<Problem>& problems) {
+    if (!neighbor.looked || neighbor.router) {
+        return;
+    }
+    if (!neighbor.not_router.has_value()) {
+        add_device_problem(problems, not_found, Severity::Warning, device,
+                           what + ": nothing on that network has this address");
+        return;
+    }
+    const InterfaceAt& owner = *neighbor.not_router;
+    add_device_problem(problems, not_router, Severity::Warning, device,
+                       what + ": the address belongs to " +
+                           describe_interface(config.devices[owner.device], owner.index) +
+                           ", and a host does not forward packets");
+}
+
+// Whether check_routes() found nothing wrong with route k.
+bool route_is_sound(const DeviceConfig& device, std::size_t k) {
+    const RouteConfig& route = device.routes[k];
+    if (route.destination.length > Ipv4MaxPrefixLength ||
+        route.destination.address != network_address(route.destination) ||
+        next_hop_fault(device, route.next_hop) != nullptr) {
+        return false;
+    }
+    const auto earlier = std::span(device.routes).first(k);
+    return std::ranges::none_of(
+        earlier, [&](const RouteConfig& other) { return other.destination == route.destination; });
+}
+
+void check_networks(const NetworkConfig& config, std::span<const SoundLink> links,
+                    std::vector<Problem>& problems) {
+    const Domains domains = find_domains(config, links);
+    for (std::size_t d = 0; d < config.devices.size(); ++d) {
+        const DeviceConfig& device = config.devices[d];
+        for (std::size_t i = 0; i < device.interfaces.size(); ++i) {
+            check_interface_subnet(config, domains, InterfaceAt{d, i}, problems);
+        }
+        // A gateway outside every subnet has its own warning: nothing is looked
+        // up for it here.
+        if (device.kind == DeviceKind::Host && device.default_gateway.has_value()) {
+            const Ipv4Address gateway = *device.default_gateway;
+            check_neighbor(config, find_neighbor(config, domains, d, gateway), device.id,
+                           describe_device(device) + ": the default gateway " + to_string(gateway),
+                           ProblemKind::GatewayNotFound, ProblemKind::GatewayNotRouter, problems);
+        }
+        if (device.kind != DeviceKind::Router) {
+            continue;
+        }
+        for (std::size_t k = 0; k < device.routes.size(); ++k) {
+            if (!route_is_sound(device, k)) {
+                continue;
+            }
+            const Ipv4Address next_hop = device.routes[k].next_hop;
+            check_neighbor(config, find_neighbor(config, domains, d, next_hop), device.id,
+                           describe_route(device, k), ProblemKind::NextHopNotFound,
+                           ProblemKind::NextHopNotRouter, problems);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<Problem> validate(const NetworkConfig& config) {
@@ -562,7 +781,27 @@ std::vector<Problem> validate(const NetworkConfig& config) {
     check_devices(config, index, problems);
     const std::vector<SoundLink> sound_links = check_links(config, index, problems);
     check_switch_loops(config, sound_links, problems);
+    check_networks(config, sound_links, problems);
     return problems;
+}
+
+std::vector<BroadcastDomain> broadcast_domains(const NetworkConfig& config) {
+    DeviceIndex index;
+    for (std::size_t i = 0; i < config.devices.size(); ++i) {
+        index.position.emplace(config.devices[i].id, i);
+    }
+    std::vector<Problem> ignored; // validate() is what reports them
+    const Domains domains = find_domains(config, check_links(config, index, ignored));
+
+    std::vector<BroadcastDomain> result;
+    for (const std::vector<InterfaceAt>& members : domains.members) {
+        BroadcastDomain domain;
+        for (const InterfaceAt& at : members) {
+            domain.push_back({config.devices[at.device].id, static_cast<std::uint32_t>(at.index)});
+        }
+        result.push_back(std::move(domain));
+    }
+    return result;
 }
 
 bool has_errors(std::span<const Problem> problems) {
