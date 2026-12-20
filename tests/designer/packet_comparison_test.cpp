@@ -131,8 +131,12 @@ TEST_CASE("across a router only the MAC addresses, TTL and checksum differ",
             differing.push_back(row.label);
         }
     }
-    const std::vector<std::string> expected{"Destination", "Source", "Time to Live",
-                                            "Header Checksum"};
+    const std::vector<std::string> expected{
+        "Destination",
+        "Source",
+        "Time to Live",
+        "Header Checksum",
+    };
     CHECK(differing == expected);
 }
 
