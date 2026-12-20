@@ -5,6 +5,7 @@
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -338,6 +339,144 @@ void draw_decisions(const RunSession& run, const DeviceConfig& device, LiveTable
     }
 }
 
+// The router's routing table (`ip route` on Linux), with the route the
+// selected frame used highlighted.
+void draw_routing_table(const RunSession& run, const DeviceConfig& device,
+                        const FramesPanelState& frames) {
+    ImGui::SeparatorText("Routing table");
+    const std::vector<Route> table = routing_table(device);
+    if (table.empty()) {
+        hint("Empty: no interface has an address.");
+        return;
+    }
+    std::optional<Route> used;
+    const std::span<const Transmission> record = transmissions(run.simulation);
+    if (frames.selected_frame.has_value() && (*frames.selected_frame < record.size())) {
+        used = route_of_frame(run.simulation, device.id, record[*frames.selected_frame]);
+    }
+    if (!begin_live_table("routes", 4, table.size(), MaxTableRows)) {
+        return;
+    }
+    ImGui::TableSetupColumn("Destination");
+    ImGui::TableSetupColumn("Next hop");
+    ImGui::TableSetupColumn("Interface");
+    ImGui::TableSetupColumn("Kind");
+    ImGui::TableHeadersRow();
+    for (const Route& route : table) {
+        const RouteRow row = route_row(device, route);
+        ImGui::TableNextRow();
+        if (used == route) {
+            highlight_row(1.0f);
+        }
+        text_cell(row.destination);
+        text_cell(row.next_hop);
+        text_cell(row.interface);
+        text_cell(row.kind);
+    }
+    ImGui::EndTable();
+    if (used.has_value()) {
+        hint("Highlighted: the route the selected frame used.");
+    }
+}
+
+// A router's ARP caches, one per interface, as `ip neigh show dev eth0`.
+void draw_router_arp_caches(const RunSession& run, const DeviceConfig& device,
+                            const LiveTables& tables) {
+    const std::optional<std::span<const ArpEntry>> cache = arp_cache(run.simulation, device.id);
+    const std::span<const ArpEntry> entries = cache.value_or(std::span<const ArpEntry>{});
+    const std::vector<RowState> states = arp_row_states(entries);
+    const auto marks = tables.marks.find(device.id);
+    const SimTime now = current_time(run.simulation);
+    for (std::uint32_t i = 0; i < device.interfaces.size(); ++i) {
+        const std::string title = "ARP cache of " + device.interfaces[i].name;
+        ImGui::SeparatorText(title.c_str());
+        const auto rows =
+            static_cast<std::size_t>(std::ranges::count(entries, i, &ArpEntry::interface_index));
+        if (rows == 0) {
+            hint("Empty.");
+            continue;
+        }
+        ImGui::PushID(static_cast<int>(i));
+        if (begin_live_table("arp", 4, rows, MaxTableRows)) {
+            ImGui::TableSetupColumn("Address");
+            ImGui::TableSetupColumn("MAC address");
+            ImGui::TableSetupColumn("Confirmed (s ago)");
+            ImGui::TableSetupColumn("Expires in (s)");
+            ImGui::TableHeadersRow();
+            for (std::size_t e = 0; e < entries.size(); ++e) {
+                if (entries[e].interface_index != i) {
+                    continue;
+                }
+                const ArpEntryRow row = arp_entry_row(device, entries[e], now);
+                ImGui::TableNextRow();
+                if (marks != tables.marks.end()) {
+                    highlight_row(highlight(marks->second, states[e].key, tables.real_time));
+                }
+                text_cell(row.address);
+                text_cell(row.mac);
+                text_cell(row.age);
+                text_cell(row.left);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::PopID();
+    }
+}
+
+// What the router did with each packet, newest first, as draw_decisions() does
+// for a switch.
+void draw_router_decisions(const RunSession& run, const DeviceConfig& device, LiveTables& tables,
+                           FramesPanelState& frames) {
+    ImGui::SeparatorText("Decisions");
+    const auto found = tables.router_decisions.find(device.id);
+    if (found == tables.router_decisions.end() || found->second.empty()) {
+        hint("None yet: the router has not handled a packet.");
+        return;
+    }
+    const std::vector<std::size_t>& mine = found->second;
+    const std::span<const RouterDecision> decisions = router_decisions(run.simulation);
+    if (begin_live_table("router decisions", 4, mine.size(), MaxDecisionRows)) {
+        ImGui::TableSetupColumn("Time (s)");
+        ImGui::TableSetupColumn("No.");
+        ImGui::TableSetupColumn("Action");
+        ImGui::TableSetupColumn("Interfaces");
+        ImGui::TableHeadersRow();
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(mine.size()));
+        while (clipper.Step()) {
+            for (int shown = clipper.DisplayStart; shown < clipper.DisplayEnd; ++shown) {
+                const std::size_t index = mine[mine.size() - 1 - static_cast<std::size_t>(shown)];
+                const RouterDecision& decision = decisions[index];
+                const RouterDecisionRow row = router_decision_row(run.simulation.config, decision);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushID(static_cast<int>(index));
+                if (ImGui::Selectable(row.time.c_str(), tables.selected_router_decision == index,
+                                      ImGuiSelectableFlags_SpanAllColumns)) {
+                    tables.selected_router_decision = index;
+                    frames.show_frame = static_cast<std::size_t>(decision.transmission);
+                }
+                ImGui::PopID();
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", row.explanation.c_str());
+                }
+                text_cell(row.frame);
+                text_cell(row.action);
+                text_cell(row.interfaces);
+            }
+        }
+        ImGui::EndTable();
+    }
+    const std::size_t selected = tables.selected_router_decision.value_or(decisions.size());
+    if (selected < decisions.size() && decisions[selected].device == device.id) {
+        const RouterDecisionRow row =
+            router_decision_row(run.simulation.config, decisions[selected]);
+        ImGui::TextWrapped("Frame %s: %s.", row.frame.c_str(), row.explanation.c_str());
+    } else {
+        hint("Click a decision to see its frame and why it went there.");
+    }
+}
+
 std::string end_text(const design::Document& doc, const LinkEndpoint& end) {
     const DeviceConfig* device = design::find_device(doc, end.device);
     if (device == nullptr) {
@@ -562,11 +701,17 @@ void draw_router(design::Document& doc, const DeviceConfig& device, PropertiesSt
         text_field("Interfaces", "2 to 16", FieldKey{item, Field::PortCount}, doc, state, status);
     }
     draw_item_problems(problems, item);
+    if (running && (view.tables != nullptr) && (view.frames != nullptr)) {
+        // What the router knows and did: the reason to select it during a run.
+        // Its static routes are lines of the routing table.
+        draw_routing_table(*view.run, device, *view.frames);
+        draw_router_arp_caches(*view.run, device, *view.tables);
+        draw_router_decisions(*view.run, device, *view.tables, *view.frames);
+        draw_router_interfaces(doc, device, state, running, status);
+        return;
+    }
     draw_router_interfaces(doc, device, state, running, status);
     draw_router_routes(doc, device, state, running, status);
-    if (running && (view.tables != nullptr)) {
-        draw_arp_cache(*view.run, device, *view.tables);
-    }
 }
 
 void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesState& state,

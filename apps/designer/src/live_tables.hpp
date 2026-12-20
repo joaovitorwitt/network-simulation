@@ -1,7 +1,8 @@
 #pragma once
 
 // The tables a run fills in, as the Properties panel shows them (#72): a
-// switch's MAC table and its decisions, a host's ARP cache. No ImGui here, so
+// switch's MAC table and its decisions, a host's ARP cache, and a router's
+// routing table, ARP caches and decisions (#94). No ImGui here, so
 // designer_tests can check the text of every row without a window.
 //
 //     MAC address        Port   Seen (s ago)    Expires in (s)
@@ -24,6 +25,7 @@
 
 #include <netsim/host.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -100,6 +102,29 @@ struct DecisionRow {
 
 [[nodiscard]] DecisionRow decision_row(const NetworkConfig& config, const SwitchDecision& decision);
 
+// One line of a router's routing table, in lookup order, like `ip route`.
+struct RouteRow {
+    std::string destination; // "198.51.100.0/24"
+    std::string next_hop;    // "192.0.2.1", or "connected"
+    std::string interface;   // "eth0"
+    std::string kind;        // "connected" or "static"
+};
+
+[[nodiscard]] RouteRow route_row(const DeviceConfig& router, const Route& route);
+
+// One decision of a router, column by column, plus the sentence that explains
+// it.
+struct RouterDecisionRow {
+    std::string time;        // when the whole frame had arrived, or ARP gave up
+    std::string frame;       // the number of the frame that arrived, from 1
+    std::string action;      // "Forwarded", "Delivered", "TTL expired"...
+    std::string interfaces;  // "eth0 -> eth1"; "eth0 -> none"
+    std::string explanation; // router_decision_text(): why
+};
+
+[[nodiscard]] RouterDecisionRow router_decision_row(const NetworkConfig& config,
+                                                    const RouterDecision& decision);
+
 // --- Highlights -----------------------------------------------------------------
 
 // How long a new or changed row stays highlighted, in real time.
@@ -129,6 +154,10 @@ struct LiveTables {
     // The decision clicked last (an index in switch_decisions()), whose
     // explanation stays under the list.
     std::optional<std::size_t> selected_decision;
+    // The same for each router's decisions, in router_decisions().
+    std::map<DeviceId, std::vector<std::size_t>> router_decisions;
+    std::size_t router_decisions_checked = 0;
+    std::optional<std::size_t> selected_router_decision;
 };
 
 // The key and content of each row, as RowMark needs them.

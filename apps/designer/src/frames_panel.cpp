@@ -219,6 +219,11 @@ void draw_frame_list(const design::Document& doc, const RunSession& run, FramesP
             }
             if (dropped) {
                 ImGui::SetItemTooltip("%s", drop_reason(run.simulation, transmission).c_str());
+            } else if (ImGui::IsItemHovered()) {
+                if (const std::string why = frame_reason(run.simulation, transmission);
+                    !why.empty()) {
+                    ImGui::SetTooltip("%s", why.c_str());
+                }
             }
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(format_seconds(transmission.start_time).c_str());

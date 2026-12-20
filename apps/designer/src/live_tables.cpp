@@ -4,6 +4,7 @@
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -92,6 +93,25 @@ std::string learning_text(const DeviceConfig* device, const SwitchDecision& deci
     return {};
 }
 
+std::string_view action_word(RouterAction action) {
+    switch (action) {
+        case RouterAction::Forwarded:
+            return "Forwarded";
+        case RouterAction::Delivered:
+            return "Delivered";
+        case RouterAction::DroppedInvalid:
+        case RouterAction::DroppedBroadcast:
+            return "Dropped";
+        case RouterAction::TtlExpired:
+            return "TTL expired";
+        case RouterAction::NoRoute:
+            return "No route";
+        case RouterAction::NextHopUnreachable:
+            return "No ARP reply";
+    }
+    return "?";
+}
+
 } // namespace
 
 std::optional<SimTime> time_left(SimTime expiry, SimTime now) {
@@ -139,6 +159,33 @@ DecisionRow decision_row(const NetworkConfig& config, const SwitchDecision& deci
     row.ports = ports_text(device, decision);
     row.learning = learning_text(device, decision);
     row.explanation = switch_decision_text(config, decision);
+    return row;
+}
+
+RouteRow route_row(const DeviceConfig& router, const Route& route) {
+    RouteRow row;
+    row.destination = to_string(route.destination);
+    row.next_hop =
+        route.next_hop.has_value() ? to_string(*route.next_hop) : std::string{"connected"};
+    row.interface = interface_name(router, route.interface_index);
+    row.kind = (route.kind == RouteKind::Connected) ? "connected" : "static";
+    return row;
+}
+
+RouterDecisionRow router_decision_row(const NetworkConfig& config, const RouterDecision& decision) {
+    const DeviceConfig* device = find_device(config, decision.device);
+    RouterDecisionRow row;
+    row.time = format_seconds(decision.time);
+    row.frame = std::to_string(decision.transmission + 1);
+    row.action = std::string{action_word(decision.action)};
+    row.interfaces = port_name(device, decision.in_interface) + " -> ";
+    // A packet whose TTL ran out had a route, but did not leave.
+    const bool leaves = (decision.action == RouterAction::Forwarded) ||
+                        (decision.action == RouterAction::NextHopUnreachable);
+    row.interfaces += (leaves && decision.out_interface.has_value())
+                          ? port_name(device, *decision.out_interface)
+                          : std::string{"none"};
+    row.explanation = router_decision_text(config, decision);
     return row;
 }
 
@@ -215,6 +262,11 @@ void update_live_tables(LiveTables& tables, const Simulation& simulation,
         tables.decisions[decisions[i].device].push_back(i);
     }
     tables.decisions_checked = decisions.size();
+    const std::span<const RouterDecision> routed = router_decisions(simulation);
+    for (std::size_t i = tables.router_decisions_checked; i < routed.size(); ++i) {
+        tables.router_decisions[routed[i].device].push_back(i);
+    }
+    tables.router_decisions_checked = routed.size();
 }
 
 } // namespace netsim::designer
