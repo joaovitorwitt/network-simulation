@@ -11,6 +11,7 @@ add_library(designer_logic STATIC
     src/edit_history.cpp
     src/frame_inspector.cpp
     src/live_tables.cpp
+    src/packet_comparison.cpp
     src/properties.cpp
     src/queues.cpp
     src/run_session.cpp
@@ -26,9 +27,11 @@ netsim_set_project_options(designer_logic)
 
 add_executable(netsim_designer
     src/app.cpp
+    src/byte_marks.cpp
     src/canvas_panel.cpp
     src/edit_menu.cpp
     src/file_menu.cpp
+    src/follow_view.cpp
     src/frames_panel.cpp
     src/properties_panel.cpp
     src/run_panel.cpp

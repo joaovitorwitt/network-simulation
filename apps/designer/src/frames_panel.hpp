@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "canvas_panel.hpp"
+#include "follow_view.hpp"
 #include "run_session.hpp"
 
 struct ImFont;
@@ -62,6 +63,9 @@ struct FramesPanelState {
     std::optional<std::size_t> show_frame;
     // The list scrolls to the selected frame on the next draw.
     bool scroll_to_selected = false;
+
+    // Set while a packet is being followed (#95): that view replaces the list.
+    std::optional<FollowState> follow;
 };
 
 // Draws the Frames panel. Selecting a frame selects its link in `canvas`, so
