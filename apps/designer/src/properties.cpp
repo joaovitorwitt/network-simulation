@@ -82,35 +82,102 @@ Result<std::uint32_t> parse_queue_capacity(std::string_view text) {
     return static_cast<std::uint32_t>(*value);
 }
 
-// A switch's port count: a whole number. Whether it is in range, and whether
-// the ports that would go are free, is for set_interface_count to say.
-Result<std::uint32_t> parse_port_count(std::string_view text) {
+// A switch's port count or a router's interface count: a whole number. Whether
+// it is in range, and whether the ones that would go are free, is for
+// set_interface_count to say.
+Result<std::uint32_t> parse_interface_count(std::string_view text, DeviceKind kind) {
     std::string_view rest = text;
     const std::optional<std::uint64_t> value = read_number(rest);
     if (!value.has_value() || !rest.empty() || *value > std::numeric_limits<std::uint32_t>::max()) {
-        std::string message = "invalid port count \"";
+        const bool router = (kind == DeviceKind::Router);
+        std::string message = router ? "invalid interface count \"" : "invalid port count \"";
         message += text;
-        message += "\": type a whole number of ports, such as 8";
+        message += router ? "\": type a whole number of interfaces, such as 2"
+                          : "\": type a whole number of ports, such as 8";
         return Error{std::move(message)};
     }
     return static_cast<std::uint32_t>(*value);
 }
 
-Result<void> apply_device_field(design::Document& doc, DeviceId device, Field field,
+// The router's route at row index, or nullptr when there is none.
+const RouteConfig* find_route(const design::Document& doc, DeviceId router, std::size_t index) {
+    const DeviceConfig* device = design::find_device(doc, router);
+    if ((device == nullptr) || (index >= device->routes.size())) {
+        return nullptr;
+    }
+    return &device->routes[index];
+}
+
+bool is_route_field(Field field) {
+    return (field == Field::RouteDestination) || (field == Field::RouteNextHop);
+}
+
+// Whether key is a field of the row being added.
+bool is_draft_field(const PropertiesState& state, const design::Document& doc,
+                    const FieldKey& key) {
+    if (!state.draft.has_value() || !is_route_field(key.field) ||
+        !(key.item == device_item(state.draft->router))) {
+        return false;
+    }
+    const DeviceConfig* device = design::find_device(doc, state.draft->router);
+    return (device != nullptr) && (key.index == device->routes.size());
+}
+
+// One field of a route the router has: the other one stays as it is.
+Result<void> apply_route_field(design::Document& doc, DeviceId router, const FieldKey& key,
+                               std::string_view text) {
+    const RouteConfig* route = find_route(doc, router, key.index);
+    // Without a route, set_route says why before it reads the texts.
+    std::string destination = (route != nullptr) ? to_string(route->destination) : std::string{};
+    std::string next_hop = (route != nullptr) ? to_string(route->next_hop) : std::string{};
+    (key.field == Field::RouteDestination ? destination : next_hop) = trim(text);
+    return design::set_route(doc, router, key.index, destination, next_hop);
+}
+
+// One field of the row being added. Each is checked as it is typed, with the
+// message design::add_route would give; the route is added once both are there.
+Result<void> apply_draft_field(PropertiesState& state, design::Document& doc, Field field,
+                               std::string_view text) {
+    if (!state.draft.has_value()) {
+        return ok();
+    }
+    RouteDraft& draft = *state.draft;
+    const std::string_view trimmed = trim(text);
+    if (!trimmed.empty()) {
+        if (field == Field::RouteDestination) {
+            if (const Result<Ipv4Prefix> prefix = parse_ipv4_prefix(trimmed); !prefix) {
+                return prefix.error();
+            }
+        } else if (const Result<Ipv4Address> address = parse_ipv4_address(trimmed); !address) {
+            return address.error();
+        }
+    }
+    (field == Field::RouteDestination ? draft.destination : draft.next_hop) = trimmed;
+    if (draft.destination.empty() || draft.next_hop.empty()) {
+        return ok();
+    }
+    Result<void> added = design::add_route(doc, draft.router, draft.destination, draft.next_hop);
+    if (added) {
+        state.draft.reset();
+    }
+    return added;
+}
+
+Result<void> apply_device_field(design::Document& doc, DeviceId device, const FieldKey& key,
                                 std::string_view text) {
-    switch (field) {
+    switch (key.field) {
         case Field::Name:
             return design::rename_device(doc, device, std::string{text});
         case Field::Address: {
             const std::string_view trimmed = trim(text);
             if (trimmed.empty()) {
-                return design::set_interface_ipv4(doc, device, 0, std::nullopt);
+                return design::set_interface_ipv4(doc, device, key.index, std::nullopt);
             }
             const Result<Ipv4Prefix> prefix = parse_ipv4_prefix(trimmed);
             if (!prefix) {
                 return prefix.error();
             }
-            return design::set_interface_ipv4(doc, device, 0, prefix.value());
+            return design::set_interface_ipv4(doc, device, key.index, prefix.value());
         }
         case Field::Gateway: {
             const std::string_view trimmed = trim(text);
@@ -124,12 +191,17 @@ Result<void> apply_device_field(design::Document& doc, DeviceId device, Field fi
             return design::set_default_gateway(doc, device, address.value());
         }
         case Field::PortCount: {
-            const Result<std::uint32_t> count = parse_port_count(trim(text));
+            const DeviceConfig* config = design::find_device(doc, device);
+            const DeviceKind kind = (config != nullptr) ? config->kind : DeviceKind::Switch;
+            const Result<std::uint32_t> count = parse_interface_count(trim(text), kind);
             if (!count) {
                 return count.error();
             }
             return design::set_interface_count(doc, device, count.value());
         }
+        case Field::RouteDestination:
+        case Field::RouteNextHop:
+            return apply_route_field(doc, device, key, text);
         case Field::Delay:
         case Field::QueueCapacity:
             break;
@@ -158,20 +230,22 @@ Result<void> apply_link_field(design::Document& doc, LinkId link, Field field,
         case Field::Address:
         case Field::Gateway:
         case Field::PortCount:
+        case Field::RouteDestination:
+        case Field::RouteNextHop:
             break;
     }
     return Error{"this setting belongs to a device, not to a link"};
 }
 
-std::string device_field_text(const DeviceConfig& device, Field field) {
-    switch (field) {
+std::string device_field_text(const DeviceConfig& device, const FieldKey& key) {
+    switch (key.field) {
         case Field::Name:
             return device.name;
         case Field::Address:
-            if (device.interfaces.empty()) {
+            if (key.index >= device.interfaces.size()) {
                 return {};
             }
-            if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces.front().ipv4) {
+            if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces[key.index].ipv4) {
                 return to_string(*ipv4);
             }
             return {};
@@ -180,6 +254,13 @@ std::string device_field_text(const DeviceConfig& device, Field field) {
                                                       : std::string{};
         case Field::PortCount:
             return std::to_string(device.interfaces.size());
+        case Field::RouteDestination:
+            return (key.index < device.routes.size())
+                       ? to_string(device.routes[key.index].destination)
+                       : std::string{};
+        case Field::RouteNextHop:
+            return (key.index < device.routes.size()) ? to_string(device.routes[key.index].next_hop)
+                                                      : std::string{};
         case Field::Delay:
         case Field::QueueCapacity:
             break;
@@ -197,6 +278,8 @@ std::string link_field_text(const LinkConfig& link, Field field) {
         case Field::Address:
         case Field::Gateway:
         case Field::PortCount:
+        case Field::RouteDestination:
+        case Field::RouteNextHop:
             break;
     }
     return {};
@@ -208,7 +291,7 @@ std::string field_text(const design::Document& doc, const FieldKey& key) {
     switch (key.item.kind) {
         case ItemKind::Device: {
             const DeviceConfig* device = design::find_device(doc, key.item.device);
-            return (device != nullptr) ? device_field_text(*device, key.field) : std::string{};
+            return (device != nullptr) ? device_field_text(*device, key) : std::string{};
         }
         case ItemKind::Link: {
             const LinkConfig* link = design::find_link(doc, key.item.link);
@@ -220,24 +303,46 @@ std::string field_text(const design::Document& doc, const FieldKey& key) {
     return {};
 }
 
+std::string shown_text(const PropertiesState& state, const design::Document& doc,
+                       const FieldKey& key) {
+    if (state.draft.has_value() && is_draft_field(state, doc, key)) {
+        return (key.field == Field::RouteDestination) ? state.draft->destination
+                                                      : state.draft->next_hop;
+    }
+    return field_text(doc, key);
+}
+
 void begin_edit(PropertiesState& state, const design::Document& doc, const FieldKey& key) {
     if (state.edit.has_value() && state.edit->key == key) {
         return;
     }
-    state.edit = FieldEdit{.key = key, .text = field_text(doc, key), .error = {}};
+    const std::string shown = shown_text(state, doc, key);
+    state.edit = FieldEdit{.key = key, .text = shown, .error = {}, .original = shown};
 }
 
 Result<void> commit_edit(PropertiesState& state, design::Document& doc) {
     if (!state.edit.has_value()) {
         return ok();
     }
-    Result<void> applied = apply_field(doc, state.edit->key, state.edit->text);
+    const FieldKey key = state.edit->key;
+    Result<void> applied = is_draft_field(state, doc, key)
+                               ? apply_draft_field(state, doc, key.field, state.edit->text)
+                               : apply_field(doc, key, state.edit->text);
     if (!applied) {
         state.edit->error = applied.error().message;
         return applied;
     }
     state.edit.reset();
     return ok();
+}
+
+Result<void> commit_left_behind(PropertiesState& state, design::Document& doc,
+                                const FieldKey& key) {
+    if (!state.edit.has_value() || (state.edit->key == key) || !state.edit->error.empty() ||
+        (state.edit->text == state.edit->original)) {
+        return ok();
+    }
+    return commit_edit(state, doc);
 }
 
 void cancel_edit(PropertiesState& state) {
@@ -248,12 +353,38 @@ void follow_selection(PropertiesState& state, const Item& selection) {
     if (state.edit.has_value() && !(state.edit->key.item == selection)) {
         state.edit.reset();
     }
+    if (state.draft.has_value() && !(device_item(state.draft->router) == selection)) {
+        state.draft.reset();
+    }
+}
+
+void drop_stale_edit(PropertiesState& state, const design::Document& doc) {
+    if (state.edit.has_value() &&
+        (shown_text(state, doc, state.edit->key) != state.edit->original)) {
+        state.edit.reset();
+    }
+}
+
+void begin_route(PropertiesState& state, DeviceId router) {
+    state.draft = RouteDraft{.router = router, .destination = {}, .next_hop = {}};
+}
+
+Result<void> remove_route_row(PropertiesState& state, design::Document& doc, DeviceId router,
+                              std::size_t index) {
+    // The rows after this one move up, so typed text no longer belongs to its row.
+    cancel_edit(state);
+    const DeviceConfig* device = design::find_device(doc, router);
+    if ((device != nullptr) && (index >= device->routes.size()) && state.draft.has_value()) {
+        state.draft.reset();
+        return ok();
+    }
+    return design::remove_route(doc, router, index);
 }
 
 Result<void> apply_field(design::Document& doc, const FieldKey& key, std::string_view text) {
     switch (key.item.kind) {
         case ItemKind::Device:
-            return apply_device_field(doc, key.item.device, key.field, text);
+            return apply_device_field(doc, key.item.device, key, text);
         case ItemKind::Link:
             return apply_link_field(doc, key.item.link, key.field, text);
         case ItemKind::None:

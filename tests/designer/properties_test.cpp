@@ -18,6 +18,7 @@ using netsim::LinkId;
 using netsim::Result;
 using netsim::designer::Field;
 using netsim::designer::FieldKey;
+using netsim::designer::Item;
 using netsim::designer::PropertiesState;
 namespace design = netsim::design;
 namespace designer = netsim::designer;
@@ -251,4 +252,117 @@ TEST_CASE("a switch's port count is typed as a number", "[designer][properties]"
     CHECK(edit_of(state).error ==
           "cannot give \"SW-1\" 8 ports: port24 has a cable: remove it first");
     CHECK(designer::field_text(doc, ports) == "24");
+}
+
+TEST_CASE("a router's interfaces get their addresses one by one", "[designer][properties]") {
+    design::Document doc;
+    const DeviceId router = design::add_router(doc, {0.0f, 0.0f});
+    const Item item = designer::device_item(router);
+    const FieldKey eth0{.item = item, .field = Field::Address, .index = 0};
+    const FieldKey eth1{.item = item, .field = Field::Address, .index = 1};
+
+    REQUIRE(designer::apply_field(doc, eth1, " 198.51.100.254/24 "));
+    CHECK(designer::field_text(doc, eth0).empty());
+    CHECK(designer::field_text(doc, eth1) == "198.51.100.254/24");
+    CHECK(!designer::apply_field(doc, eth1, "198.51.100.254"));
+    CHECK(designer::field_text(doc, eth1) == "198.51.100.254/24");
+    REQUIRE(designer::apply_field(doc, eth1, ""));
+    CHECK(designer::field_text(doc, eth1).empty());
+
+    const FieldKey count{.item = item, .field = Field::PortCount};
+    const Result<void> word = designer::apply_field(doc, count, "two");
+    REQUIRE(!word);
+    CHECK(word.error().message ==
+          "invalid interface count \"two\": type a whole number of interfaces, such as 2");
+    REQUIRE(designer::apply_field(doc, count, "3"));
+    CHECK(designer::field_text(doc, count) == "3");
+}
+
+TEST_CASE("a new route is added once both its fields can be read", "[designer][properties]") {
+    design::Document doc;
+    const DeviceId router = design::add_router(doc, {0.0f, 0.0f});
+    const Item item = designer::device_item(router);
+    const FieldKey destination{.item = item, .field = Field::RouteDestination, .index = 0};
+    const FieldKey next_hop{.item = item, .field = Field::RouteNextHop, .index = 0};
+    PropertiesState state;
+    designer::begin_route(state, router);
+
+    // A bad value stays in its field, with the reason.
+    designer::begin_edit(state, doc, destination);
+    edit_of(state).text = "0.0.0.0";
+    CHECK(!designer::commit_edit(state, doc));
+    CHECK(!edit_of(state).error.empty());
+
+    edit_of(state).text = "0.0.0.0/0";
+    REQUIRE(designer::commit_edit(state, doc));
+    // Only one half so far: nothing in the document, the row keeps the text.
+    CHECK(design::find_device(doc, router)->routes.empty());
+    CHECK(designer::shown_text(state, doc, destination) == "0.0.0.0/0");
+
+    designer::begin_edit(state, doc, next_hop);
+    edit_of(state).text = "192.0.2.254";
+    REQUIRE(designer::commit_edit(state, doc));
+    CHECK(!state.draft.has_value());
+    CHECK(designer::field_text(doc, destination) == "0.0.0.0/0");
+    CHECK(designer::field_text(doc, next_hop) == "192.0.2.254");
+
+    // Changing one field of a route leaves the other as it is.
+    REQUIRE(designer::apply_field(doc, next_hop, "192.0.2.1"));
+    CHECK(designer::field_text(doc, destination) == "0.0.0.0/0");
+    CHECK(designer::field_text(doc, next_hop) == "192.0.2.1");
+    CHECK(!designer::apply_field(doc, next_hop, "nowhere"));
+    CHECK(designer::field_text(doc, next_hop) == "192.0.2.1");
+}
+
+TEST_CASE("removing a route drops the text typed in the rows", "[designer][properties]") {
+    design::Document doc;
+    const DeviceId router = design::add_router(doc, {0.0f, 0.0f});
+    REQUIRE(design::add_route(doc, router, "0.0.0.0/0", "192.0.2.1"));
+    const FieldKey next_hop{
+        .item = designer::device_item(router),
+        .field = Field::RouteNextHop,
+        .index = 0,
+    };
+    PropertiesState state;
+
+    // The row being added goes without touching the document.
+    designer::begin_route(state, router);
+    REQUIRE(designer::remove_route_row(state, doc, router, 1));
+    CHECK(!state.draft.has_value());
+    CHECK(design::find_device(doc, router)->routes.size() == 1);
+
+    designer::begin_edit(state, doc, next_hop);
+    REQUIRE(designer::remove_route_row(state, doc, router, 0));
+    CHECK(!state.edit.has_value());
+    CHECK(design::find_device(doc, router)->routes.empty());
+}
+
+TEST_CASE("text typed over a value that changed meanwhile is dropped", "[designer][properties]") {
+    design::Document doc = two_hosts();
+    PropertiesState state;
+    designer::begin_edit(state, doc, Pc1Address);
+    edit_of(state).text = "192.168.1.1";
+    designer::drop_stale_edit(state, doc);
+    CHECK(state.edit.has_value());
+
+    // As an undo would: the value under the field is another one now.
+    REQUIRE(designer::apply_field(doc, Pc1Address, "10.0.0.1/8"));
+    designer::drop_stale_edit(state, doc);
+    CHECK(!state.edit.has_value());
+}
+
+TEST_CASE("moving to another field commits the one left behind", "[designer][properties]") {
+    design::Document doc = two_hosts();
+    const FieldKey name{.item = designer::device_item(DeviceId{1}), .field = Field::Name};
+    PropertiesState state;
+    designer::begin_edit(state, doc, Pc1Address);
+    // The same field, or one whose text did not change: nothing to commit.
+    REQUIRE(designer::commit_left_behind(state, doc, Pc1Address));
+    REQUIRE(designer::commit_left_behind(state, doc, name));
+    CHECK(state.edit.has_value());
+
+    edit_of(state).text = "10.0.0.1/8";
+    REQUIRE(designer::commit_left_behind(state, doc, name));
+    CHECK(designer::field_text(doc, Pc1Address) == "10.0.0.1/8");
+    CHECK(!state.edit.has_value());
 }
