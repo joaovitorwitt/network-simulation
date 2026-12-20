@@ -14,7 +14,8 @@
 // In Run mode the settings are shown, not edited, and the tables the run
 // fills in are listed below them (#72, live_tables.hpp): a host's ARP cache,
 // as `ip neigh` would print it; a switch's MAC table, as `bridge fdb show`
-// would, and what it did with each frame.
+// would, and what it did with each frame; a router's routing table, its ARP
+// caches and what it did with each packet (#94).
 
 #include <netsim/design/document.hpp>
 

@@ -3,6 +3,7 @@
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -12,12 +13,14 @@
 #include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -476,4 +479,136 @@ TEST_CASE("a switch's decisions in one line each", "[designer][run][switch]") {
     decision.out_ports = {1};
     CHECK(designer::switch_decision_text(doc.network, decision) ==
           "SW-1 floods every multicast frame (01:00:5e:00:00:01): flooded out of port2");
+}
+
+// --- Routers --------------------------------------------------------------------
+
+namespace {
+
+// PC-1 (192.0.2.1) - R-1 - R-2 - 198.51.100.0/24. R-1's default route is R-2
+// and R-2's is R-1, so a packet for an address neither knows goes round.
+struct TwoRouters {
+    design::Document doc;
+    DeviceId pc;
+    DeviceId r1;
+    DeviceId r2;
+};
+
+netsim::Ipv4Prefix prefix(std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint8_t d,
+                          std::uint8_t length) {
+    return netsim::Ipv4Prefix{netsim::make_ipv4_address(a, b, c, d), length};
+}
+
+TwoRouters make_two_routers() {
+    TwoRouters net;
+    net.pc = design::add_host(net.doc, {0.0f, 0.0f});
+    net.r1 = design::add_router(net.doc, {200.0f, 0.0f});
+    net.r2 = design::add_router(net.doc, {400.0f, 0.0f});
+    REQUIRE(design::set_interface_ipv4(net.doc, net.pc, 0, prefix(192, 0, 2, 1, 24)));
+    REQUIRE(
+        design::set_default_gateway(net.doc, net.pc, netsim::make_ipv4_address(192, 0, 2, 254)));
+    REQUIRE(design::set_interface_ipv4(net.doc, net.r1, 0, prefix(192, 0, 2, 254, 24)));
+    REQUIRE(design::set_interface_ipv4(net.doc, net.r1, 1, prefix(10, 0, 0, 1, 30)));
+    REQUIRE(design::set_interface_ipv4(net.doc, net.r2, 0, prefix(10, 0, 0, 2, 30)));
+    REQUIRE(design::set_interface_ipv4(net.doc, net.r2, 1, prefix(198, 51, 100, 254, 24)));
+    REQUIRE(design::add_route(net.doc, net.r1, "0.0.0.0/0", "10.0.0.2"));
+    REQUIRE(design::add_route(net.doc, net.r1, "198.51.100.0/24", "10.0.0.2"));
+    REQUIRE(design::add_route(net.doc, net.r2, "0.0.0.0/0", "10.0.0.1"));
+    REQUIRE(
+        design::connect(net.doc, netsim::LinkEndpoint{net.pc, 0}, netsim::LinkEndpoint{net.r1, 0}));
+    REQUIRE(
+        design::connect(net.doc, netsim::LinkEndpoint{net.r1, 1}, netsim::LinkEndpoint{net.r2, 0}));
+    // Something on R-2's second subnet, so that its requests have a cable.
+    const DeviceId other = design::add_host(net.doc, {600.0f, 0.0f});
+    REQUIRE(design::set_interface_ipv4(net.doc, other, 0, prefix(198, 51, 100, 1, 24)));
+    REQUIRE(
+        design::connect(net.doc, netsim::LinkEndpoint{net.r2, 1}, netsim::LinkEndpoint{other, 0}));
+    return net;
+}
+
+RunSession ping_and_finish(const TwoRouters& net, std::string_view destination) {
+    RunSession run = start(net.doc);
+    REQUIRE(designer::start_ping(run, net.pc, destination));
+    netsim::advance_until(run.simulation, 60 * netsim::Second, 1'000'000);
+    return run;
+}
+
+// The first frame a router forwarded: the one of its first decision.
+const Transmission& first_forwarded_by(const RunSession& run, DeviceId router) {
+    const std::span<const Transmission> record = netsim::transmissions(run.simulation);
+    const auto found = std::ranges::find_if(record, [&](const Transmission& t) {
+        return (t.sender == router) && t.decision.has_value();
+    });
+    REQUIRE(found != record.end());
+    return *found;
+}
+
+} // namespace
+
+TEST_CASE("a router's decisions say which route and why", "[designer][run][router]") {
+    const TwoRouters net = make_two_routers();
+    const RunSession run = ping_and_finish(net, "198.51.100.7");
+    const Transmission& forwarded = first_forwarded_by(run, net.r1);
+
+    CHECK(designer::frame_kind(run.simulation, forwarded) == designer::FrameKind::Forwarded);
+    // Why R-1 sent it, then what R-2 did with it: forwarded, and 3 s later no
+    // answer to ARP.
+    CHECK(designer::frame_reason(run.simulation, forwarded) ==
+          "R-1: 198.51.100.7 matches 198.51.100.0/24 (longest of 2 matches) -> eth1 via "
+          "10.0.0.2, TTL 64 -> 63\n"
+          "R-2: 198.51.100.7 matches 198.51.100.0/24 (longest of 2 matches) -> eth1, TTL 63 -> "
+          "62\n"
+          "R-2: 198.51.100.7 did not answer ARP, sent host unreachable to 192.0.2.1");
+
+    const std::optional<netsim::Route> used =
+        designer::route_of_frame(run.simulation, net.r1, forwarded);
+    REQUIRE(used.has_value());
+    CHECK(netsim::to_string(used.value_or(netsim::Route{}).destination) == "198.51.100.0/24");
+    CHECK(designer::route_of_frame(run.simulation, net.r2, forwarded).has_value());
+    CHECK_FALSE(designer::route_of_frame(run.simulation, net.pc, forwarded).has_value());
+
+    CHECK(designer::ping_terminal(run, net.pc).find("Destination Host Unreachable") !=
+          std::string::npos);
+}
+
+TEST_CASE("a routing loop ends with time exceeded", "[designer][run][router]") {
+    const TwoRouters net = make_two_routers();
+    const RunSession run = ping_and_finish(net, "203.0.113.9");
+    const std::span<const netsim::RouterDecision> decisions =
+        netsim::router_decisions(run.simulation);
+    const auto expired = std::ranges::find(decisions, netsim::RouterAction::TtlExpired,
+                                           &netsim::RouterDecision::action);
+    REQUIRE(expired != decisions.end());
+    CHECK(designer::router_decision_text(run.simulation.config, *expired) ==
+          "R-2: TTL expired, sent time exceeded to 192.0.2.1");
+    CHECK(designer::ping_terminal(run, net.pc).find("Time to live exceeded") != std::string::npos);
+}
+
+TEST_CASE("a router's decisions that forward nothing", "[designer][run][router]") {
+    const TwoRouters net = make_two_routers();
+    netsim::RouterDecision decision;
+    decision.device = net.r1;
+    decision.source = netsim::make_ipv4_address(192, 0, 2, 1);
+    decision.destination = netsim::make_ipv4_address(203, 0, 113, 9);
+    const auto text = [&] { return designer::router_decision_text(net.doc.network, decision); };
+
+    decision.action = netsim::RouterAction::NoRoute;
+    decision.icmp_error_sent = true;
+    CHECK(text() == "R-1: no route to 203.0.113.9, sent network unreachable to 192.0.2.1");
+    decision.icmp_error_sent = false;
+    CHECK(text() == "R-1: no route to 203.0.113.9: dropped");
+
+    decision.action = netsim::RouterAction::TtlExpired;
+    CHECK(text() == "R-1: TTL expired: dropped");
+
+    decision.action = netsim::RouterAction::Delivered;
+    decision.destination = netsim::make_ipv4_address(192, 0, 2, 254);
+    CHECK(text() == "R-1: 192.0.2.254 is its own address: delivered to R-1");
+    decision.destination = netsim::make_ipv4_address(255, 255, 255, 255);
+    CHECK(text() == "R-1: 255.255.255.255 is a broadcast address: delivered to R-1, not forwarded");
+
+    decision.action = netsim::RouterAction::DroppedInvalid;
+    CHECK(text() == "R-1: the IPv4 header is invalid: dropped");
+    decision.action = netsim::RouterAction::DroppedBroadcast;
+    CHECK(text() == "R-1: sent to a broadcast or multicast address: not forwarded");
 }

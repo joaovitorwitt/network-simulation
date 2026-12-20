@@ -3,6 +3,7 @@
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -299,4 +300,37 @@ TEST_CASE("three hosts on a switch: the table after the first ping, and after 30
     CHECK(after.value_or(std::vector<netsim::SwitchEntry>{}).empty());
     CHECK(tables.marks[Sw1].empty());
     CHECK(tables.real_time == 2 * RealSecond);
+}
+
+TEST_CASE("rows of a router's routing table and decisions", "[designer][live_tables]") {
+    design::Document doc;
+    const DeviceId router = design::add_router(doc, {0.0f, 0.0f});
+    const netsim::Ipv4Prefix lan{netsim::make_ipv4_address(192, 0, 2, 254), 24};
+    REQUIRE(design::set_interface_ipv4(doc, router, 0, lan));
+    REQUIRE(design::add_route(doc, router, "0.0.0.0/0", "192.0.2.1"));
+    const netsim::DeviceConfig& config = device(doc, router);
+    const std::vector<netsim::Route> table = netsim::routing_table(config);
+    REQUIRE(table.size() == 2);
+
+    const designer::RouteRow connected = designer::route_row(config, table[0]);
+    CHECK(connected.destination == "192.0.2.0/24");
+    CHECK(connected.next_hop == "connected");
+    CHECK(connected.interface == "eth0");
+    CHECK(connected.kind == "connected");
+    const designer::RouteRow fallback = designer::route_row(config, table[1]);
+    CHECK(fallback.next_hop == "192.0.2.1");
+    CHECK(fallback.kind == "static");
+
+    netsim::RouterDecision decision;
+    decision.device = router;
+    decision.time = 672;
+    decision.transmission = 4;
+    decision.action = netsim::RouterAction::TtlExpired;
+    decision.out_interface = 1;
+    const designer::RouterDecisionRow row = designer::router_decision_row(doc.network, decision);
+    CHECK(row.time == "0.000000672");
+    CHECK(row.frame == "5");
+    CHECK(row.action == "TTL expired");
+    CHECK(row.interfaces == "eth0 -> none");
+    CHECK(row.explanation == "R-1: TTL expired: dropped");
 }

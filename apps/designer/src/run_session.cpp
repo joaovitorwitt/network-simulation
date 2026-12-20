@@ -7,6 +7,7 @@
 #include <netsim/ping.hpp>
 #include <netsim/ping_text.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -341,6 +342,20 @@ const SwitchDecision* decision_of(const Simulation& simulation, const Transmissi
     return &decisions[static_cast<std::size_t>(*transmission.decision)];
 }
 
+// The decision behind a frame a router forwarded, or nullptr.
+const RouterDecision* forwarding_decision_of(const Simulation& simulation,
+                                             const Transmission& transmission) {
+    const DeviceConfig* sender = find_device(simulation.config, transmission.sender);
+    if ((sender == nullptr) || (sender->kind != DeviceKind::Router)) {
+        return nullptr;
+    }
+    const std::span<const RouterDecision> decisions = router_decisions(simulation);
+    if (!transmission.decision.has_value() || (*transmission.decision >= decisions.size())) {
+        return nullptr;
+    }
+    return &decisions[static_cast<std::size_t>(*transmission.decision)];
+}
+
 std::string port_name(const DeviceConfig* device, std::uint32_t port) {
     if ((device != nullptr) && (port < device->interfaces.size())) {
         return device->interfaces[port].name;
@@ -370,6 +385,9 @@ std::string flood_text(const DeviceConfig* device, const SwitchDecision& decisio
 } // namespace
 
 FrameKind frame_kind(const Simulation& simulation, const Transmission& transmission) {
+    if (forwarding_decision_of(simulation, transmission) != nullptr) {
+        return FrameKind::Forwarded;
+    }
     const SwitchDecision* decision = decision_of(simulation, transmission);
     if (decision == nullptr) {
         return FrameKind::Sent;
@@ -416,12 +434,138 @@ std::string switch_decision_text(const NetworkConfig& config, const SwitchDecisi
     return {};
 }
 
-std::string frame_reason(const Simulation& simulation, const Transmission& transmission) {
-    const SwitchDecision* decision = decision_of(simulation, transmission);
-    if (decision == nullptr) {
-        return {};
+std::string router_decision_text(const NetworkConfig& config, const RouterDecision& decision) {
+    const DeviceConfig* device = find_device(config, decision.device);
+    const std::string name = (device != nullptr) ? device->name : std::string{"The router"};
+    const std::string destination = to_string(decision.destination);
+    const std::string source = to_string(decision.source);
+    const std::vector<Route> table =
+        (device != nullptr) ? routing_table(*device) : std::vector<Route>{};
+    // ", sent time exceeded to 192.0.2.1", only when the error left the router:
+    // the rules may forbid it, and without a route back it goes nowhere.
+    const bool error_left =
+        decision.icmp_error_sent && lookup_route(table, decision.source).has_value();
+    const auto error = [&](std::string_view what) {
+        return error_left ? ", sent " + std::string{what} + " to " + source
+                          : std::string{": dropped"};
+    };
+    switch (decision.action) {
+        case RouterAction::Forwarded: {
+            if (!decision.route.has_value()) {
+                break;
+            }
+            const Route& route = *decision.route;
+            std::string text =
+                name + ": " + destination + " matches " + to_string(route.destination);
+            std::size_t matches = 0;
+            std::size_t as_long = 0;
+            for (const Route& other : table) {
+                if (contains(other.destination, decision.destination)) {
+                    ++matches;
+                    as_long += (other.destination.length == route.destination.length) ? 1U : 0U;
+                }
+            }
+            if (matches > 1) {
+                // Two routes with the same prefix: the connected one won.
+                text += (as_long > 1) ? " (best of " : " (longest of ";
+                text += std::to_string(matches) + " matches)";
+            }
+            text += " -> " + port_name(device, route.interface_index);
+            if (route.next_hop.has_value()) {
+                text += " via " + to_string(*route.next_hop);
+            }
+            text += ", TTL " + std::to_string(decision.ttl_before) + " -> " +
+                    std::to_string(decision.ttl_after);
+            return text;
+        }
+        case RouterAction::Delivered:
+            if ((device != nullptr) &&
+                std::ranges::any_of(device->interfaces, [&](const InterfaceConfig& interface) {
+                    return interface.ipv4.has_value() &&
+                           (interface.ipv4->address == decision.destination);
+                })) {
+                return name + ": " + destination + " is its own address: delivered to " + name;
+            }
+            return name + ": " + destination + " is a broadcast address: delivered to " + name +
+                   ", not forwarded";
+        case RouterAction::DroppedInvalid:
+            return name + ": the IPv4 header is invalid: dropped";
+        case RouterAction::DroppedBroadcast:
+            return name + ": sent to a broadcast or multicast address: not forwarded";
+        case RouterAction::TtlExpired:
+            return name + ": TTL expired" + error("time exceeded");
+        case RouterAction::NoRoute:
+            return name + ": no route to " + destination + error("network unreachable");
+        case RouterAction::NextHopUnreachable:
+            return name + ": " + to_string(decision.next_hop.value_or(decision.destination)) +
+                   " did not answer ARP" + error("host unreachable");
     }
-    return switch_decision_text(simulation.config, *decision);
+    return {};
+}
+
+std::vector<std::size_t> arrival_decisions(const Simulation& simulation,
+                                           const Transmission& transmission) {
+    std::vector<std::size_t> found;
+    const std::optional<DeviceId> to = receiver(simulation, transmission);
+    if (!to.has_value() || !transmission.arrival_time.has_value()) {
+        return found;
+    }
+    const DeviceConfig* device = find_device(simulation.config, *to);
+    if ((device == nullptr) || (device->kind != DeviceKind::Router)) {
+        return found;
+    }
+    // Decisions are recorded as time passes, so the first one is found by its
+    // time. A second one, when ARP gives up, comes at most 3 s later.
+    constexpr SimTime GiveUpWithin = 4 * Second;
+    const SimTime arrival = *transmission.arrival_time;
+    const std::span<const RouterDecision> decisions = router_decisions(simulation);
+    const auto first = std::ranges::lower_bound(decisions, arrival, {}, &RouterDecision::time);
+    for (auto i = static_cast<std::size_t>(first - decisions.begin()); i < decisions.size(); ++i) {
+        const RouterDecision& decision = decisions[i];
+        if (decision.time > arrival + GiveUpWithin) {
+            break;
+        }
+        if (decision.transmission != transmission.number) {
+            continue;
+        }
+        found.push_back(i);
+        // Only a forwarded packet can have a second one.
+        if (decision.action != RouterAction::Forwarded) {
+            break;
+        }
+    }
+    return found;
+}
+
+std::optional<Route> route_of_frame(const Simulation& simulation, DeviceId router,
+                                    const Transmission& transmission) {
+    const RouterDecision* sent = forwarding_decision_of(simulation, transmission);
+    if ((sent != nullptr) && (sent->device == router)) {
+        return sent->route;
+    }
+    const std::vector<std::size_t> arrived = arrival_decisions(simulation, transmission);
+    if (arrived.empty()) {
+        return std::nullopt;
+    }
+    const RouterDecision& decision = router_decisions(simulation)[arrived.front()];
+    return (decision.device == router) ? decision.route : std::nullopt;
+}
+
+std::string frame_reason(const Simulation& simulation, const Transmission& transmission) {
+    std::string text;
+    if (const SwitchDecision* switched = decision_of(simulation, transmission)) {
+        text = switch_decision_text(simulation.config, *switched);
+    } else if (const RouterDecision* routed = forwarding_decision_of(simulation, transmission)) {
+        text = router_decision_text(simulation.config, *routed);
+    }
+    const std::span<const RouterDecision> decisions = router_decisions(simulation);
+    for (const std::size_t index : arrival_decisions(simulation, transmission)) {
+        if (!text.empty()) {
+            text += '\n';
+        }
+        text += router_decision_text(simulation.config, decisions[index]);
+    }
+    return text;
 }
 
 std::optional<DeviceId> receiver(const Simulation& simulation, const Transmission& transmission) {

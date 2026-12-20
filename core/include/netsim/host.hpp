@@ -209,14 +209,19 @@ struct TimerToSet {
     HostTimer timer;
 };
 
+// A forwarded packet whose next hop did not answer ARP.
+struct FailedForward {
+    std::uint64_t decision = 0; // its RouterDecision
+    bool icmp_error_sent = false;
+};
+
 // What a host wants done, in order.
 struct HostActions {
     std::vector<FrameToSend> frames;
     std::vector<TimerToSet> timers;
     std::vector<SendFailure> failures;
-    // Forwarded packets whose next hop did not answer ARP, by their
-    // RouterDecision. Packets the device sent itself are failures instead.
-    std::vector<std::uint64_t> unreachable_forwards;
+    // Packets the device sent itself are failures instead.
+    std::vector<FailedForward> unreachable_forwards;
 };
 
 // Every function takes the host's configuration and the current time.

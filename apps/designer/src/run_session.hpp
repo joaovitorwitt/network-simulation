@@ -22,6 +22,7 @@
 #include <netsim/design/document.hpp>
 #include <netsim/network_config.hpp>
 #include <netsim/result.hpp>
+#include <netsim/router.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 #include <netsim/switch.hpp>
@@ -207,8 +208,8 @@ struct FrameInFlight {
 // Who put a frame on its cable, and why: the diagram marks flooded frames
 // differently from the others (Kurose and Ross, 8th ed., 6.4.3).
 enum class FrameKind : std::uint8_t {
-    Sent,      // a host sent it
-    Forwarded, // a switch knew where the destination was and sent it there only
+    Sent,      // a host sent it, or a router a packet of its own
+    Forwarded, // a switch or a router sent it one way, toward the destination
     Flooded,   // a switch sent a copy out of every other port
 };
 
@@ -223,8 +224,34 @@ enum class FrameKind : std::uint8_t {
 [[nodiscard]] std::string switch_decision_text(const NetworkConfig& config,
                                                const SwitchDecision& decision);
 
-// Why a switch sent this frame (switch_decision_text of its decision). Empty
-// for a frame a host sent.
+// --- Routers --------------------------------------------------------------------
+
+// One line on what a router did with a packet and why, using the names of the
+// running network:
+//
+//     R-1: 198.51.100.7 matches 198.51.100.0/24 (longest of 2 matches) -> eth1, TTL 64 -> 63
+//     R-1: TTL expired, sent time exceeded to 192.0.2.1
+//     R-1: no route to 203.0.113.9, sent network unreachable to 192.0.2.1
+[[nodiscard]] std::string router_decision_text(const NetworkConfig& config,
+                                               const RouterDecision& decision);
+
+// What the router at the far end of this frame's cable did with it: indices in
+// router_decisions(). Empty while the frame is in flight, and when no router
+// received an IPv4 packet in it. Two when the packet waited for ARP in vain:
+// forwarded, then next hop unreachable.
+[[nodiscard]] std::vector<std::size_t> arrival_decisions(const Simulation& simulation,
+                                                         const Transmission& transmission);
+
+// The route `router` used for this frame: for a packet it forwarded, or one it
+// received. Empty when the frame has nothing to do with its routing table.
+[[nodiscard]] std::optional<Route> route_of_frame(const Simulation& simulation, DeviceId router,
+                                                  const Transmission& transmission);
+
+// --- Why a frame went where it did ------------------------------------------
+
+// A line for why a switch or a router sent this frame, and one for what the
+// router that received it did (router_decision_text). Empty when there is
+// neither: a frame a host sent, to a device that is not a router.
 [[nodiscard]] std::string frame_reason(const Simulation& simulation,
                                        const Transmission& transmission);
 
