@@ -34,7 +34,7 @@ Each preset exists as configure, build and test preset with the same name.
 
 ### WebAssembly (`emscripten` preset)
 
-The core must stay portable to the browser ([decisions/0013](decisions/0013-web-editor-after-version-1.md)).
+The core must stay portable to the browser ([decisions/0014](decisions/0014-version-1-ships-as-a-web-editor.md)).
 The `emscripten` preset **cross-compiles** the core and `netsim_tests` to WebAssembly: the
 compiler runs on this machine but produces code for another platform (wasm32, with 32-bit
 pointers). CTest runs the result in Node.js. Only the core is built: no engine module, no
