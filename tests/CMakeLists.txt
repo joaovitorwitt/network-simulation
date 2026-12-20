@@ -245,6 +245,40 @@ if(TARGET netsim_cli)
         ARGS "run|${PROJECT_SOURCE_DIR}/examples/three-hosts-switch.json|--capture|SW-1:eth0"
         EXIT 2 STDERR_REGEX "has no interface .eth0.; it has port1, port2, port3, port4, port5, port6, port7 and port8")
 
+    # The version 1 scenario (tests/design/scenario_test.cpp) with the program
+    # itself, which cannot set a gateway: the design without it fails, seen
+    # from PC-B's interface (the requests arrive, no reply leaves), and the
+    # design with it works. Each capture is read by the real Wireshark.
+    set(NETSIM_DESIGNS "${CMAKE_CURRENT_SOURCE_DIR}/data/designs")
+    netsim_add_cli_test(NAME scenario_forgotten_gateway
+        ARGS "run|${NETSIM_DESIGNS}/two-subnets-forgotten-gateway.json|--ping|PC-A|198.51.100.10|--capture|PC-B:eth0|--pcap|${NETSIM_CLI_DIR}/forgotten.pcap"
+        EXIT 1
+        STDOUT_REGEX "4 packets transmitted, 0 received"
+        PCAP "${NETSIM_CLI_DIR}/forgotten.pcap")
+    set_tests_properties(cli_scenario_forgotten_gateway PROPERTIES FIXTURES_SETUP cli_forgotten)
+    netsim_add_cli_test(NAME scenario_gateway_set
+        ARGS "run|${NETSIM_DESIGNS}/version-1-scenario.json|--ping|PC-A|198.51.100.10|--pcap|${NETSIM_CLI_DIR}/scenario.pcap"
+        EXIT 0
+        STDOUT_REGEX "4 packets transmitted, 4 received"
+        PCAP "${NETSIM_CLI_DIR}/scenario.pcap")
+    set_tests_properties(cli_scenario_gateway_set PROPERTIES FIXTURES_SETUP cli_scenario)
+    netsim_add_cli_test(NAME scenario_routing_loop
+        ARGS "run|${NETSIM_DESIGNS}/routing-loop.json|--ping|PC-A|203.0.113.9|--count|1|--pcap|${NETSIM_CLI_DIR}/loop.pcap"
+        EXIT 1
+        STDOUT_REGEX "From 10[.]0[.]0[.]2 icmp_seq=1 Time to live exceeded"
+        PCAP "${NETSIM_CLI_DIR}/loop.pcap")
+    set_tests_properties(cli_scenario_routing_loop PROPERTIES FIXTURES_SETUP cli_loop)
+    if(COMMAND netsim_add_tshark_test)
+        # ARP from R-1 and PC-B's answer, then the 4 requests.
+        netsim_add_tshark_test(NAME cli_scenario_forgotten
+                               CAPTURE "${NETSIM_CLI_DIR}/forgotten.pcap"
+                               FRAMES 6 FIXTURE cli_forgotten)
+        # Every cable: 8 ARP frames, then 4 requests and 4 replies, 4 cables each.
+        netsim_add_tshark_test(NAME cli_scenario CAPTURE "${NETSIM_CLI_DIR}/scenario.pcap"
+                               FRAMES 40 FIXTURE cli_scenario)
+        netsim_add_tshark_test(NAME cli_routing_loop CAPTURE "${NETSIM_CLI_DIR}/loop.pcap"
+                               FRAMES 70 FIXTURE cli_loop)
+    endif()
     # The three exit codes. 1: nobody has 192.168.1.30, so ARP gets no answer.
     netsim_add_cli_test(NAME exit_no_reply
         ARGS "run|${NETSIM_EXAMPLE}|--ping|PC-1|192.168.1.30|--count|2"
@@ -271,12 +305,14 @@ endif()
 add_executable(design_tests
     design/document_test.cpp
     design/history_test.cpp
+    design/scenario_test.cpp
 )
 target_link_libraries(design_tests PRIVATE netsim::design Catch2::Catch2WithMain)
 # Design files (netsim::design_json) need engine::data, which the WebAssembly
 # build leaves out.
 if(TARGET netsim_design_json)
-    target_sources(design_tests PRIVATE design/document_json_test.cpp)
+    target_sources(design_tests PRIVATE design/document_json_test.cpp
+                                        design/scenario_files_test.cpp)
     target_link_libraries(design_tests PRIVATE netsim::design_json)
     # The stored designs in tests/data/designs/, the examples in docs/ and the
     # designs in examples/.

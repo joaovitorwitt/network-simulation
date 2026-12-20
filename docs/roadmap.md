@@ -61,6 +61,10 @@ Each one ends in something to run and see.
 | **M4** | Two subnets | The full scenario above, and a routing loop that ends when the TTL expires |
 | **M5** | Version 1 ready | A Windows zip with example designs, configuration warnings and a short guide |
 
+M4 is done in code (2026-12-19): the scenario and the routing loop run in CI
+(`tests/design/scenario_test.cpp`); what must be seen in the editor is checked by the owner
+(#47).
+
 M1 to M4 have detailed issues (M4: #86 to #96, in the order given in #34). M5 has one
 tracking issue, split into issues when M4 ends.
 

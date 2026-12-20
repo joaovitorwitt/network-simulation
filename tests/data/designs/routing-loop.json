@@ -1,0 +1,139 @@
+{
+  "format_version": 1,
+  "next_device_id": 5,
+  "next_link_id": 4,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "host",
+      "name": "PC-A",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "default_gateway": "192.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:01:00",
+          "ipv4": "192.0.2.10/24"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "router",
+      "name": "R-1",
+      "position": {
+        "x": 200.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:02:00",
+          "ipv4": "192.0.2.1/24"
+        },
+        {
+          "name": "eth1",
+          "mac": "02:00:00:00:02:01",
+          "ipv4": "10.0.0.1/24"
+        }
+      ],
+      "routes": [
+        {
+          "destination": "0.0.0.0/0",
+          "next_hop": "10.0.0.2"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "router",
+      "name": "R-2",
+      "position": {
+        "x": 400.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:03:00",
+          "ipv4": "10.0.0.2/24"
+        },
+        {
+          "name": "eth1",
+          "mac": "02:00:00:00:03:01",
+          "ipv4": "198.51.100.1/24"
+        }
+      ],
+      "routes": [
+        {
+          "destination": "0.0.0.0/0",
+          "next_hop": "10.0.0.1"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "host",
+      "name": "PC-B",
+      "position": {
+        "x": 600.0,
+        "y": 0.0
+      },
+      "default_gateway": "198.51.100.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:04:00",
+          "ipv4": "198.51.100.10/24"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": 1,
+      "a": {
+        "device": 1,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "eth0"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 2,
+      "a": {
+        "device": 2,
+        "interface": "eth1"
+      },
+      "b": {
+        "device": 3,
+        "interface": "eth0"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 3,
+      "a": {
+        "device": 3,
+        "interface": "eth1"
+      },
+      "b": {
+        "device": 4,
+        "interface": "eth0"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    }
+  ]
+}
