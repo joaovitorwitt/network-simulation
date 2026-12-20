@@ -7,6 +7,7 @@
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/packet_trace.hpp>
 #include <netsim/ping.hpp>
 #include <netsim/ping_text.hpp>
 #include <netsim/result.hpp>
@@ -1216,4 +1217,81 @@ TEST_CASE("The first error a probe gets stays; a later one or a reply changes no
     CHECK(probe.outcome == netsim::PingOutcome::TimeExceeded);
     CHECK(probe.outcome_time == 1 * Second);
     CHECK(probe.error_code == netsim::IcmpCodeTtlExceeded);
+}
+
+// --- Following a packet -----------------------------------------------------------
+
+namespace {
+
+// The echo requests A sent, one id per packet, in the order they left.
+std::vector<netsim::PacketId> request_ids(const Simulation& sim) {
+    std::vector<netsim::PacketId> ids;
+    for (const Transmission& t : on_link(sim, 1)) {
+        const FrameView frame = view(t);
+        if (frame.echo && !frame.echo_reply) {
+            ids.push_back(netsim::packet_id(t.frame).value_or(netsim::PacketId{}));
+        }
+    }
+    return ids;
+}
+
+} // namespace
+
+TEST_CASE("an echo request is one packet over every link it crosses", "[packet_trace]") {
+    const Simulation one = ping_from_a(one_router(), IpB);
+    REQUIRE(request_ids(one).size() == 1);
+    const std::vector<std::size_t> across_one =
+        netsim::find_packet(netsim::transmissions(one), request_ids(one)[0]);
+    REQUIRE(across_one.size() == 2);
+    CHECK(netsim::transmissions(one)[across_one[0]].link == LinkId{1});
+    CHECK(netsim::transmissions(one)[across_one[1]].link == LinkId{2});
+
+    const Simulation two = ping_from_a(two_routers(), IpB);
+    REQUIRE(request_ids(two).size() == 1);
+    CHECK(netsim::find_packet(netsim::transmissions(two), request_ids(two)[0]).size() == 3);
+}
+
+TEST_CASE("two pings send separate packets", "[packet_trace]") {
+    Simulation sim = start(one_router());
+    netsim::StartPing ping;
+    ping.device = DeviceId{1};
+    ping.destination = IpB;
+    ping.count = 1;
+    REQUIRE(netsim::schedule_command(sim, 0, ping));
+    REQUIRE(netsim::schedule_command(sim, 1 * Second, ping));
+    netsim::advance_until(sim, 20 * Second, Unlimited);
+
+    const std::vector<netsim::PacketId> ids = request_ids(sim);
+    REQUIRE(ids.size() == 2);
+    CHECK(ids[0] != ids[1]);
+    CHECK(netsim::find_packet(netsim::transmissions(sim), ids[0]).size() == 2);
+    CHECK(netsim::find_packet(netsim::transmissions(sim), ids[1]).size() == 2);
+}
+
+TEST_CASE("a routing loop gives one hop per link crossed, and its error", "[packet_trace]") {
+    NetworkConfig config = two_routers();
+    const Ipv4Prefix nowhere = prefix(10, 9, 0, 0, 24);
+    config.devices[1].routes.push_back(RouteConfig{nowhere, IpR2Middle});
+    config.devices[3].routes.push_back(RouteConfig{nowhere, IpR1Middle});
+    const Simulation sim = ping_from_a(config, make_ipv4_address(10, 9, 0, 9), 4);
+
+    REQUIRE(request_ids(sim).size() == 1);
+    const netsim::PacketId id = request_ids(sim)[0];
+    const std::span<const Transmission> record = netsim::transmissions(sim);
+    // TTL 4: A -> R1, then three more crossings of the middle link.
+    CHECK(netsim::find_packet(record, id).size() == 4);
+
+    // The time exceeded is another packet, which quotes this one.
+    const std::vector<std::size_t> errors = netsim::find_errors_about(record, id);
+    REQUIRE(!errors.empty());
+    CHECK(netsim::packet_id(record[errors[0]].frame) != id);
+    CHECK(netsim::find_errors_about(record, id, errors.back() + 1).empty());
+}
+
+TEST_CASE("an ARP frame carries no packet", "[packet_trace]") {
+    const Simulation sim = ping_from_a(one_router(), IpB);
+    const Transmission& arp = netsim::transmissions(sim)[0];
+    REQUIRE(is_arp(arp));
+    CHECK(!netsim::packet_id(arp.frame).has_value());
+    CHECK(!netsim::quoted_packet_id(arp.frame).has_value());
 }
