@@ -1,0 +1,205 @@
+{
+  "format_version": 1,
+  "next_device_id": 6,
+  "next_link_id": 5,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "host",
+      "name": "PC-A",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "default_gateway": "192.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:01:00",
+          "ipv4": "192.0.2.10/24"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "switch",
+      "name": "SW-1",
+      "position": {
+        "x": 200.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:02:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:02:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:02:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:02:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:02:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:02:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:02:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:02:07"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "router",
+      "name": "R-1",
+      "position": {
+        "x": 400.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:03:00",
+          "ipv4": "192.0.2.1/24"
+        },
+        {
+          "name": "eth1",
+          "mac": "02:00:00:00:03:01",
+          "ipv4": "198.51.100.1/24"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "switch",
+      "name": "SW-2",
+      "position": {
+        "x": 600.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:04:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:04:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:04:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:04:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:04:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:04:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:04:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:04:07"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "host",
+      "name": "PC-B",
+      "position": {
+        "x": 800.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:05:00",
+          "ipv4": "198.51.100.10/24"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": 1,
+      "a": {
+        "device": 1,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 2,
+      "a": {
+        "device": 2,
+        "interface": "port2"
+      },
+      "b": {
+        "device": 3,
+        "interface": "eth0"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 3,
+      "a": {
+        "device": 3,
+        "interface": "eth1"
+      },
+      "b": {
+        "device": 4,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 4,
+      "a": {
+        "device": 4,
+        "interface": "port2"
+      },
+      "b": {
+        "device": 5,
+        "interface": "eth0"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    }
+  ]
+}
