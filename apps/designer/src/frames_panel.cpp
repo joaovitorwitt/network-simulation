@@ -3,6 +3,7 @@
 #include <netsim/design/document.hpp>
 #include <netsim/dissect.hpp>
 #include <netsim/network_config.hpp>
+#include <netsim/packet_trace.hpp>
 #include <netsim/sim_time.hpp>
 #include <netsim/simulation.hpp>
 
@@ -17,8 +18,10 @@
 #include <string>
 #include <vector>
 
+#include "byte_marks.hpp"
 #include "canvas_panel.hpp"
 #include "canvas_view.hpp"
+#include "follow_view.hpp"
 #include "frame_inspector.hpp"
 #include "queues.hpp"
 #include "run_session.hpp"
@@ -42,8 +45,6 @@ constexpr float ListShare = 0.35f;
 constexpr float MinListRows = 3.0f;
 // The field tree is never narrower than this share of the inspector.
 constexpr float MinTreeShare = 0.30f;
-// The widest line of the byte view, in characters: ascii_column(15) + 1.
-constexpr float ByteViewCharacters = 74.0f;
 
 constexpr int ColumnCount = 8;
 
@@ -61,15 +62,6 @@ std::string link_name(const design::Document& doc, LinkId link) {
     }
     return std::string{device_name(doc, config->a.device)} + " <-> " +
            device_name(doc, config->b.device);
-}
-
-// The width of one character of the current font, if it is monospace.
-// CalcTextSize rounds a width up to a whole pixel, so one character would
-// measure 8 pixels where it advances 7.27, and the error would add up along a
-// line: a whole line is measured instead, and divided.
-float character_width() {
-    const std::string line(static_cast<std::size_t>(ByteViewCharacters), '0');
-    return ImGui::CalcTextSize(line.c_str()).x / ByteViewCharacters;
 }
 
 void hint_text(const char* text) {
@@ -322,29 +314,6 @@ void draw_field_tree(FramesPanelState& panel) {
     }
 }
 
-// Fills the background of `count` characters starting at `character`.
-void fill_characters(ImDrawList& draw_list, ImVec2 line_start, float char_width, float line_height,
-                     std::size_t character, std::size_t count, ImU32 color) {
-    const ImVec2 top_left{line_start.x + (static_cast<float>(character) * char_width),
-                          line_start.y};
-    const ImVec2 bottom_right{top_left.x + (static_cast<float>(count) * char_width),
-                              line_start.y + line_height};
-    draw_list.AddRectFilled(top_left, bottom_right, color);
-}
-
-// Marks one byte of a line in both halves. When the next byte is marked too,
-// the space between them is filled, so a field reads as one block.
-void mark_byte(ImDrawList& draw_list, ImVec2 line_start, float char_width, float line_height,
-               std::size_t column, bool next_marked, ImU32 color) {
-    const std::size_t hex = hex_column(column);
-    const std::size_t ascii = ascii_column(column);
-    const bool joined = next_marked && (column + 1 < BytesPerLine);
-    const std::size_t hex_count = joined ? (hex_column(column + 1) - hex) : 2;
-    const std::size_t ascii_count = joined ? (ascii_column(column + 1) - ascii) : 1;
-    fill_characters(draw_list, line_start, char_width, line_height, hex, hex_count, color);
-    fill_characters(draw_list, line_start, char_width, line_height, ascii, ascii_count, color);
-}
-
 // The byte view: offset, hexadecimal, characters. The selected field's bytes
 // are highlighted; a click on a byte selects its field.
 void draw_byte_view(FramesPanelState& panel, std::span<const std::uint8_t> frame) {
@@ -445,6 +414,13 @@ void draw_inspector(const design::Document& doc, const RunSession& run, FramesPa
     }
     const Transmission& transmission = record[*panel.selected_frame];
     ImGui::TextUnformatted(frame_heading(doc, run, transmission).c_str());
+    if (const std::optional<PacketId> id = packet_id(transmission.frame); id) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Follow packet")) {
+            panel.follow = FollowState{};
+            panel.follow->id = *id;
+        }
+    }
     // For a dropped frame: where and why.
     if (const std::string reason = drop_reason(run.simulation, transmission); !reason.empty()) {
         ImGui::TextColored(DroppedTextColor, "%s", reason.c_str());
@@ -524,6 +500,17 @@ void draw_frames_panel(const char* title, const design::Document& doc,
     if (!run) {
         hint_text("Press Run, then ping or send a test frame: every frame sent appears here. "
                   "Select one to look inside it, field by field and byte by byte.");
+        ImGui::End();
+        return;
+    }
+
+    if (panel.follow.has_value()) {
+        const FollowRequest request = draw_follow_view(doc, *run, *panel.follow, canvas, monospace);
+        if (request.close) {
+            panel.follow.reset();
+            panel.show_frame = request.show_frame;
+            panel.scroll_to_selected = true;
+        }
         ImGui::End();
         return;
     }

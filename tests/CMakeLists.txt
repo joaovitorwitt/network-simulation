@@ -302,6 +302,7 @@ if(TARGET designer_logic)
         designer/edit_history_test.cpp
         designer/frame_inspector_test.cpp
         designer/live_tables_test.cpp
+        designer/packet_comparison_test.cpp
         designer/properties_test.cpp
         designer/queues_test.cpp
         designer/run_session_test.cpp
