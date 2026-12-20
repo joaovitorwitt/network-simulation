@@ -150,7 +150,7 @@ TEST_CASE("an empty document hits nothing", "[designer][canvas]") {
 TEST_CASE("a frame travels the cable between the hosts' edges", "[designer][canvas]") {
     const Vec2 from{0.0f, 0.0f};
     const Vec2 to{200.0f, 0.0f};
-    const Vec2 host{designer::HostWidth, designer::HostHeight};
+    const designer::Shape host = designer::device_shape(netsim::DeviceKind::Host);
     const float half_width = designer::HostWidth / 2.0f;
 
     CHECK(designer::frame_position(from, host, to, host, 0.0f) == Vec2{half_width, 0.0f});
@@ -168,8 +168,8 @@ TEST_CASE("a frame travels the cable between the hosts' edges", "[designer][canv
 TEST_CASE("a frame leaves a switch at the switch's own edge", "[designer][canvas]") {
     const Vec2 sw{0.0f, 0.0f};
     const Vec2 pc{400.0f, 0.0f};
-    const Vec2 host{designer::HostWidth, designer::HostHeight};
-    const Vec2 wide = designer::device_size(netsim::DeviceKind::Switch);
+    const designer::Shape host = designer::device_shape(netsim::DeviceKind::Host);
+    const designer::Shape wide = designer::device_shape(netsim::DeviceKind::Switch);
 
     CHECK(designer::frame_position(sw, wide, pc, host, 0.0f) ==
           Vec2{designer::SwitchWidth / 2.0f, 0.0f});
@@ -182,7 +182,7 @@ TEST_CASE("a frame leaves a switch at the switch's own edge", "[designer][canvas
 TEST_CASE("a frame between overlapping hosts stays halfway", "[designer][canvas]") {
     const Vec2 from{0.0f, 0.0f};
     const Vec2 to{10.0f, 0.0f};
-    const Vec2 host{designer::HostWidth, designer::HostHeight};
+    const designer::Shape host = designer::device_shape(netsim::DeviceKind::Host);
     CHECK(designer::frame_position(from, host, to, host, 0.0f) == Vec2{5.0f, 0.0f});
     CHECK(designer::frame_position(from, host, to, host, 1.0f) == Vec2{5.0f, 0.0f});
     CHECK(designer::frame_position(from, host, from, host, 0.3f) == from);
@@ -191,7 +191,7 @@ TEST_CASE("a frame between overlapping hosts stays halfway", "[designer][canvas]
 TEST_CASE("a switch is wider than a host and hit as a whole", "[designer][canvas]") {
     design::Document doc;
     const DeviceId sw = design::add_switch(doc, {0.0f, 0.0f});
-    const Vec2 size = designer::device_size(netsim::DeviceKind::Switch);
+    const Vec2 size = designer::device_shape(netsim::DeviceKind::Switch).size;
     CHECK(size.x > designer::HostWidth);
     CHECK(size.y < designer::HostHeight);
 
@@ -208,7 +208,7 @@ TEST_CASE("a switch is wider than a host and hit as a whole", "[designer][canvas
 
 TEST_CASE("a cable leaves a box where the segment crosses its edge", "[designer][canvas]") {
     const Vec2 center{100.0f, 100.0f};
-    const Vec2 size{176.0f, 48.0f};
+    const designer::Shape size{.size = {176.0f, 48.0f}};
 
     // Straight right, straight down, and diagonally (the top edge comes first).
     CHECK(designer::cable_exit(center, size, {500.0f, 100.0f}) == Vec2{188.0f, 100.0f});
@@ -221,7 +221,7 @@ TEST_CASE("a cable leaves a box where the segment crosses its edge", "[designer]
 
 TEST_CASE("a port's name sits on its cable, just outside the switch", "[designer][canvas]") {
     const Vec2 center{0.0f, 0.0f};
-    const Vec2 size{176.0f, 48.0f};
+    const designer::Shape size{.size = {176.0f, 48.0f}};
 
     CHECK(designer::port_label_position(center, size, {0.0f, 300.0f}, 10.0f) == Vec2{0.0f, 34.0f});
     CHECK(designer::port_label_position(center, size, {-300.0f, 0.0f}, 10.0f) ==
@@ -232,7 +232,7 @@ TEST_CASE("a port's name sits on its cable, just outside the switch", "[designer
 TEST_CASE("a queue's bar sits beside its cable, near the sending end", "[designer][canvas]") {
     const Vec2 pc1{0.0f, 0.0f};
     const Vec2 pc2{300.0f, 0.0f};
-    const Vec2 size{designer::HostWidth, designer::HostHeight};
+    const designer::Shape size = designer::device_shape(netsim::DeviceKind::Host);
     const auto along =
         static_cast<double>((designer::HostWidth / 2.0f) + designer::QueueBarDistance);
     const auto side = static_cast<double>(designer::QueueBarSide);
@@ -310,4 +310,30 @@ TEST_CASE("an empty design keeps the default camera", "[designer][canvas]") {
     const Camera2D camera = designer::camera_centered(doc, {800.0f, 400.0f});
     CHECK(camera.position == Vec2{0.0f, 0.0f});
     CHECK(camera.zoom == 1.0f);
+}
+
+TEST_CASE("a router is a circle: its corners are not part of it", "[designer][canvas]") {
+    design::Document doc;
+    const DeviceId router = design::add_router(doc, {0.0f, 0.0f});
+    const float radius = designer::RouterDiameter / 2.0f;
+
+    CHECK(designer::hit_test(doc, {radius, 0.0f}, Tolerance) == designer::device_item(router));
+    CHECK(designer::hit_test(doc, {0.0f, -radius}, Tolerance) == designer::device_item(router));
+    CHECK(designer::hit_test(doc, {radius + 1.0f, 0.0f}, Tolerance) == Item{});
+    // Inside the square around the circle, outside the circle.
+    CHECK(designer::hit_test(doc, {radius - 2.0f, radius - 2.0f}, Tolerance) == Item{});
+}
+
+TEST_CASE("a cable leaves a router at the circle's edge", "[designer][canvas]") {
+    const designer::Shape router = designer::device_shape(netsim::DeviceKind::Router);
+    const Vec2 center{0.0f, 0.0f};
+    const float radius = designer::RouterDiameter / 2.0f;
+
+    CHECK(designer::cable_exit(center, router, {500.0f, 0.0f}) == Vec2{radius, 0.0f});
+    // A 3-4-5 direction: the exit is at the radius, not on a square's side.
+    const Vec2 exit = designer::cable_exit(center, router, {300.0f, 400.0f});
+    CHECK_THAT(exit.x, WithinAbs(static_cast<double>(radius * 0.6f), 1e-4));
+    CHECK_THAT(exit.y, WithinAbs(static_cast<double>(radius * 0.8f), 1e-4));
+    CHECK(designer::cable_exit(center, router, center) == center);
+    CHECK(designer::cable_exit(center, router, {10.0f, 10.0f}) == center);
 }

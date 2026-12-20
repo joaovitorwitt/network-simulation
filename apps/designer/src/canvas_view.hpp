@@ -12,7 +12,8 @@
 //           two; the panel adds the canvas's place on the screen.
 //
 // A device is a rectangle centered on its position: a host is nearly square, a
-// switch wide and flat, like the real boxes, so the two are never confused. A
+// switch wide and flat, like the real boxes, and a router a circle, as in most
+// network diagrams, so the three are never confused. A
 // link is the segment between the centers of the two devices it joins.
 
 #include <engine/math/vec2.hpp>
@@ -37,6 +38,9 @@ constexpr float SwitchWidth = 176.0f;
 constexpr float SwitchHeight = 48.0f;
 constexpr float SwitchPortMargin = 8.0f;     // from the box's sides and bottom to the row
 constexpr float SwitchPortRowHeight = 10.0f; // the height of a slot
+
+// A router is a circle with this diameter.
+constexpr float RouterDiameter = 72.0f;
 
 // A frame on a cable: a small rectangle.
 constexpr float FrameWidth = 22.0f;
@@ -85,9 +89,19 @@ struct Item {
     return design::Position{.x = point.x, .y = point.y};
 }
 
-// The size of a device's rectangle: HostWidth x HostHeight or SwitchWidth x
-// SwitchHeight.
-[[nodiscard]] engine::math::Vec2 device_size(DeviceKind kind);
+// The outline a device is drawn with: a rectangle of `size`, or, when round, the
+// circle that fits in a square of that size (size.x is its diameter).
+struct Shape {
+    engine::math::Vec2 size{0.0f, 0.0f};
+    bool round = false;
+};
+
+// HostWidth x HostHeight, SwitchWidth x SwitchHeight, or a circle of
+// RouterDiameter.
+[[nodiscard]] Shape device_shape(DeviceKind kind);
+
+// True when point is inside the outline centered on center, or on its edge.
+[[nodiscard]] bool shape_contains(engine::math::Vec2 center, Shape shape, engine::math::Vec2 point);
 
 // True when point is inside the rectangle of this size centered on center, or
 // on its edge.
@@ -98,27 +112,26 @@ struct Item {
 // its edge.
 [[nodiscard]] bool host_contains(engine::math::Vec2 center, engine::math::Vec2 point);
 
-// Where the segment from the center of a box toward a point leaves the box:
+// Where the segment from the center of a device toward a point leaves its outline:
 // where a cable comes out of a device. The center itself when the point is
-// the center (there is no direction), or inside the box.
-[[nodiscard]] engine::math::Vec2 cable_exit(engine::math::Vec2 center, engine::math::Vec2 size,
+// the center (there is no direction), or inside the outline.
+[[nodiscard]] engine::math::Vec2 cable_exit(engine::math::Vec2 center, Shape shape,
                                             engine::math::Vec2 toward);
 
 // Where the name of the port a cable uses ("port3") is drawn: on the cable,
-// `distance` world units outside the switch's edge, so each name sits next to
+// `distance` world units outside the device's edge, so each name sits next to
 // its own cable. The cable_exit when there is no direction.
-[[nodiscard]] engine::math::Vec2 port_label_position(engine::math::Vec2 center,
-                                                     engine::math::Vec2 size,
+[[nodiscard]] engine::math::Vec2 port_label_position(engine::math::Vec2 center, Shape shape,
                                                      engine::math::Vec2 toward, float distance);
 
 // The center of the bar of the queue at the sending end of a cable: the
-// sender's box is centered on `center` (of `size`), the cable goes `toward`
+// sender is centered on `center` (with `shape`), the cable goes `toward`
 // the other end. QueueBarDistance along the cable from where it leaves the
 // box, then QueueBarSide to the left of the way the frames go (on screen, with
 // y down): so the bars of the two directions of a cable sit on opposite sides
 // of it, like the lanes of a road. The cable_exit when there is no direction.
-[[nodiscard]] engine::math::Vec2
-queue_bar_center(engine::math::Vec2 center, engine::math::Vec2 size, engine::math::Vec2 toward);
+[[nodiscard]] engine::math::Vec2 queue_bar_center(engine::math::Vec2 center, Shape shape,
+                                                  engine::math::Vec2 toward);
 
 // One port of a switch as drawn: a slot in the row along the box's bottom.
 struct PortSlot {
@@ -157,15 +170,15 @@ struct PortSlot {
 [[nodiscard]] engine::render::Camera2D camera_centered(const design::Document& doc,
                                                        engine::math::Vec2 view_size);
 
-// Where a frame is drawn on the cable from the device centered on `from` (a
-// rectangle of from_size) to the one centered on `to` (to_size), at `progress`
+// Where a frame is drawn on the cable from the device centered on `from`
+// (with from_shape) to the one centered on `to` (to_shape), at `progress`
 // (0 to 1) of its way. The frame travels the visible part of the cable, from
-// the edge of one rectangle to the edge of the other, so it is never hidden
-// under a device. When the rectangles overlap there is no visible part, and
+// the edge of one outline to the edge of the other, so it is never hidden
+// under a device. When the outlines overlap there is no visible part, and
 // the frame stays in the middle of the overlap.
-[[nodiscard]] engine::math::Vec2 frame_position(engine::math::Vec2 from,
-                                                engine::math::Vec2 from_size, engine::math::Vec2 to,
-                                                engine::math::Vec2 to_size, float progress);
+[[nodiscard]] engine::math::Vec2 frame_position(engine::math::Vec2 from, Shape from_shape,
+                                                engine::math::Vec2 to, Shape to_shape,
+                                                float progress);
 
 // The frame under a world point, given where each frame is drawn (centers):
 // the last one that contains it, since later frames are drawn on top.

@@ -45,8 +45,9 @@ constexpr float AddressFontSize = 13.0f;
 constexpr float AddressGap = 3.0f; // between a host's box and its address
 constexpr float HostRounding = 6.0f;
 constexpr float SwitchRounding = 3.0f;
+constexpr int RouterSegments = 40; // the straight sides a router's circle is made of
 constexpr float LinkThickness = 2.0f;
-// A port's name: this far out along its cable from the switch's edge.
+// A port's name: this far out along its cable from the device's edge.
 constexpr float PortFontSize = 12.0f;
 constexpr float PortLabelDistance = 12.0f;
 // A frame on a cable (FrameWidth x FrameHeight) with its number next to it.
@@ -69,6 +70,9 @@ constexpr ImVec4 HostBorderColor{0.45f, 0.58f, 0.75f, 1.0f};
 // Switches in green-grey, so they never look like hosts even in a crowd.
 constexpr ImVec4 SwitchFillColor{0.18f, 0.33f, 0.30f, 1.0f};
 constexpr ImVec4 SwitchBorderColor{0.42f, 0.68f, 0.60f, 1.0f};
+// Routers in purple, apart from both.
+constexpr ImVec4 RouterFillColor{0.34f, 0.24f, 0.45f, 1.0f};
+constexpr ImVec4 RouterBorderColor{0.68f, 0.54f, 0.85f, 1.0f};
 constexpr ImVec4 PortUsedColor{0.62f, 0.86f, 0.72f, 1.0f};
 constexpr ImVec4 PortFreeColor{0.42f, 0.58f, 0.54f, 1.0f};
 constexpr ImVec4 PortLabelColor{0.75f, 0.90f, 0.82f, 1.0f};
@@ -165,6 +169,10 @@ void draw_toolbar(CanvasState& state, bool editing) {
         state.tool = Tool::Switch;
     }
     ImGui::SameLine();
+    if (ImGui::RadioButton("Router", state.tool == Tool::Router)) {
+        state.tool = Tool::Router;
+    }
+    ImGui::SameLine();
     if (ImGui::RadioButton("Cable", state.tool == Tool::Cable)) {
         state.tool = Tool::Cable;
     }
@@ -219,8 +227,10 @@ void report_cable(const design::Document& doc, CanvasState& state, const CableOu
         case CableStep::ChoosingPort: {
             state.open_port_menu = true;
             const PortMenu menu = state.cable.menu.value_or(PortMenu{});
-            set_status(status,
-                       "Choose the port of " + device_name(doc, menu.device) + " (Escape cancels)");
+            const DeviceConfig* device = design::find_device(doc, menu.device);
+            const bool router = (device != nullptr) && (device->kind == DeviceKind::Router);
+            set_status(status, std::string{"Choose the "} + (router ? "interface" : "port") +
+                                   " of " + device_name(doc, menu.device) + " (Escape cancels)");
             return;
         }
         case CableStep::Connected: {
@@ -271,12 +281,18 @@ void draw_port_menu(design::Document& doc, CanvasState& state, StatusMessage& st
     }
     const PortMenu menu = *state.cable.menu;
     const DeviceConfig* device = design::find_device(doc, menu.device);
-    ImGui::TextDisabled("Port of %s", (device != nullptr) ? device->name.c_str() : "?");
+    const bool router = (device != nullptr) && (device->kind == DeviceKind::Router);
+    ImGui::TextDisabled("%s of %s", router ? "Interface" : "Port",
+                        (device != nullptr) ? device->name.c_str() : "?");
     ImGui::Separator();
     std::optional<std::uint32_t> chosen;
     for (const std::uint32_t index : menu.free) {
         const bool known = (device != nullptr) && (index < device->interfaces.size());
-        const std::string label = known ? device->interfaces[index].name : std::to_string(index);
+        std::string label = known ? device->interfaces[index].name : std::to_string(index);
+        // A router's interfaces are told apart by their subnets.
+        if (known && device->interfaces[index].ipv4.has_value()) {
+            label += "  " + to_string(device->interfaces[index].ipv4.value_or(Ipv4Prefix{}));
+        }
         if (ImGui::Selectable(label.c_str())) {
             chosen = index;
         }
@@ -328,6 +344,14 @@ void handle_left_click(design::Document& doc, CanvasState& state, Vec2 mouse_wor
                                    ": connect hosts to it with the Cable tool");
             break;
         }
+        case Tool::Router: {
+            const DeviceId added =
+                design::add_router(doc, to_position(snap_to_grid(mouse_world, GridSpacing)));
+            state.selection = device_item(added);
+            set_status(status, "Added " + device_name(doc, added) +
+                                   ": cable it, then give its interfaces addresses");
+            break;
+        }
         case Tool::Cable:
             handle_cable_click(doc, state, hit_test(doc, mouse_world, link_tolerance), status);
             break;
@@ -365,7 +389,7 @@ void delete_selection(design::Document& doc, CanvasState& state, StatusMessage& 
 }
 
 // Escape undoes one step of "being in the middle of something": first a
-// half-made cable, then the Host, Switch or Cable tool, then the selection.
+// half-made cable, then the Host, Switch, Router or Cable tool, then the selection.
 void handle_escape(CanvasState& state, StatusMessage& status) {
     if (is_drafting(state.cable)) {
         cancel_cable(state.cable);
@@ -469,11 +493,11 @@ void draw_grid(ImDrawList& draw_list, const Canvas& canvas) {
     }
 }
 
-// The center of a device in the world, and the size of its box. Empty when
+// The center of a device in the world, and its outline. Empty when
 // the device or its position is gone.
 struct Placed {
     Vec2 center{0.0f, 0.0f};
-    Vec2 size{0.0f, 0.0f};
+    Shape shape{};
     const DeviceConfig* device = nullptr;
 };
 
@@ -485,7 +509,7 @@ std::optional<Placed> placed(const design::Document& doc, DeviceId id) {
     }
     return Placed{
         .center = to_vec2(position->second),
-        .size = device_size(device->kind),
+        .shape = device_shape(device->kind),
         .device = device,
     };
 }
@@ -503,15 +527,16 @@ void centered_text(ImDrawList& draw_list, const Canvas& canvas, Vec2 world, floa
                       to_u32(color), text.c_str());
 }
 
-// The name of the port a cable end uses, next to the switch, on the cable.
+// The name of the port or interface a cable end uses, next to the switch or
+// router, on the cable.
 // Hosts have a single interface: their ends are not labelled.
 void draw_port_label(ImDrawList& draw_list, const Canvas& canvas, const Placed& end,
                      std::uint32_t interface_index, Vec2 other_end) {
-    if ((end.device->kind != DeviceKind::Switch) ||
+    if ((end.device->kind == DeviceKind::Host) ||
         (interface_index >= end.device->interfaces.size())) {
         return;
     }
-    const Vec2 at = port_label_position(end.center, end.size, other_end, PortLabelDistance);
+    const Vec2 at = port_label_position(end.center, end.shape, other_end, PortLabelDistance);
     centered_text(draw_list, canvas, at, PortFontSize, PortLabelColor,
                   end.device->interfaces[interface_index].name);
 }
@@ -581,16 +606,21 @@ void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Doc
             continue;
         }
         const bool is_switch = (device.kind == DeviceKind::Switch);
+        const bool is_router = (device.kind == DeviceKind::Router);
         const Vec2 center = box->center;
-        const Vec2 half_size = box->size * 0.5f;
+        const Vec2 half_size = box->shape.size * 0.5f;
         const ImVec2 top_left = to_screen(canvas, center - half_size);
         const ImVec2 bottom_right = to_screen(canvas, center + half_size);
         const float rounding = (is_switch ? SwitchRounding : HostRounding) * zoom;
-        draw_list.AddRectFilled(top_left, bottom_right,
-                                to_u32(is_switch ? SwitchFillColor : HostFillColor), rounding);
+        const float radius = half_size.x * zoom; // of a router
+        ImVec4 fill = is_switch ? SwitchFillColor : HostFillColor;
+        ImVec4 border = is_switch ? SwitchBorderColor : HostBorderColor;
+        if (is_router) {
+            fill = RouterFillColor;
+            border = RouterBorderColor;
+        }
 
         const Item item = device_item(device.id);
-        ImVec4 border = is_switch ? SwitchBorderColor : HostBorderColor;
         float thickness = 1.0f;
         if (cable_device == device.id) {
             border = CableColor;
@@ -602,7 +632,14 @@ void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Doc
             border = HoverColor;
             thickness = 2.0f;
         }
-        draw_list.AddRect(top_left, bottom_right, to_u32(border), rounding, 0, thickness);
+        if (is_router) {
+            const ImVec2 middle = to_screen(canvas, center);
+            draw_list.AddCircleFilled(middle, radius, to_u32(fill), RouterSegments);
+            draw_list.AddCircle(middle, radius, to_u32(border), RouterSegments, thickness);
+        } else {
+            draw_list.AddRectFilled(top_left, bottom_right, to_u32(fill), rounding);
+            draw_list.AddRect(top_left, bottom_right, to_u32(border), rounding, 0, thickness);
+        }
 
         // The name. Text is drawn at the zoomed size, so ImGui renders the
         // glyphs at that size and they stay sharp (dynamic fonts, ImGui
@@ -611,12 +648,14 @@ void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Doc
         const float name_y = is_switch ? center.y - (SwitchPortRowHeight / 2.0f) : center.y;
         centered_text(draw_list, canvas, {center.x, name_y}, NameFontSize, TextColor, device.name);
 
-        // Under the box: a host's address, a switch's port count.
+        // Under the box: a host's address, a switch's port count. A router's
+        // addresses, one per interface, are in the Properties panel.
         std::string caption;
         if (is_switch) {
             draw_switch_ports(draw_list, canvas, doc, device, center);
             caption = std::to_string(device.interfaces.size()) + " ports";
-        } else if (!device.interfaces.empty() && device.interfaces.front().ipv4.has_value()) {
+        } else if (!is_router && !device.interfaces.empty() &&
+                   device.interfaces.front().ipv4.has_value()) {
             caption = to_string(device.interfaces.front().ipv4.value_or(Ipv4Prefix{}));
         }
         if (!caption.empty()) {
@@ -661,7 +700,7 @@ std::optional<Vec2> queue_position(const design::Document& doc, LinkId link_id,
     if (!from.has_value() || !to.has_value()) {
         return std::nullopt;
     }
-    return queue_bar_center(from->center, from->size, to->center);
+    return queue_bar_center(from->center, from->shape, to->center);
 }
 
 // The queues that hold frames, each a bar filled as far as it is full, with
@@ -746,7 +785,7 @@ std::vector<DrawnFrame> draw_frames(ImDrawList& draw_list, const Canvas& canvas,
             continue;
         }
         const Vec2 center =
-            frame_position(from->center, from->size, to->center, to->size, frame.progress);
+            frame_position(from->center, from->shape, to->center, to->shape, frame.progress);
         drawn.push_back(DrawnFrame{.transmission = frame.transmission, .center = center});
 
         const Transmission& transmission = transmissions(run.simulation)[frame.transmission];
@@ -802,11 +841,13 @@ void frame_tooltip(const Canvas& canvas, const design::Document& doc, const RunS
 }
 
 // What the mouse is over, for the hover highlight. Nothing while dragging or
-// when the Host or Switch tool is on (a click there adds a device, it does not
+// when the Host, Switch or Router tool is on (a click there adds a device, it
+// does not
 // pick).
 Item hovered_item(const design::Document& doc, const CanvasState& state, const Canvas& canvas,
                   bool editing) {
-    const bool adding = (state.tool == Tool::Host) || (state.tool == Tool::Switch);
+    const bool adding =
+        (state.tool == Tool::Host) || (state.tool == Tool::Switch) || (state.tool == Tool::Router);
     const std::optional<Vec2> mouse = mouse_world(canvas);
     if (!mouse.has_value() || (state.drag != Drag::None) || (editing && adding)) {
         return Item{};

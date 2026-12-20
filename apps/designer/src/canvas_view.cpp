@@ -17,12 +17,18 @@ namespace netsim::designer {
 
 namespace {
 
-// For the segment center + t * delta, the t at which it leaves a box of this
-// size centered on center: where |t * delta.x| reaches half the width or
+// For the segment center + t * delta, the t at which it leaves the outline
+// centered on center. A circle: where |t * delta| reaches the radius. A box:
+// where |t * delta.x| reaches half the width or
 // |t * delta.y| half the height, whichever comes first. The largest float when
 // delta is zero (it never leaves).
-float exit_parameter(engine::math::Vec2 size, engine::math::Vec2 delta) {
+float exit_parameter(Shape shape, engine::math::Vec2 delta) {
     float t = std::numeric_limits<float>::max();
+    const engine::math::Vec2 size = shape.size;
+    if (shape.round) {
+        const float length = engine::math::length(delta);
+        return (length == 0.0f) ? t : (size.x / 2.0f) / length;
+    }
     if (delta.x != 0.0f) {
         t = std::min(t, (size.x / 2.0f) / std::abs(delta.x));
     }
@@ -34,15 +40,23 @@ float exit_parameter(engine::math::Vec2 size, engine::math::Vec2 delta) {
 
 } // namespace
 
-engine::math::Vec2 device_size(DeviceKind kind) {
+Shape device_shape(DeviceKind kind) {
     switch (kind) {
         case DeviceKind::Host:
-        case DeviceKind::Router: // drawn as a host until the editor knows routers (#93)
             break;
         case DeviceKind::Switch:
-            return engine::math::Vec2{SwitchWidth, SwitchHeight};
+            return Shape{.size = {SwitchWidth, SwitchHeight}, .round = false};
+        case DeviceKind::Router:
+            return Shape{.size = {RouterDiameter, RouterDiameter}, .round = true};
     }
-    return engine::math::Vec2{HostWidth, HostHeight};
+    return Shape{.size = {HostWidth, HostHeight}, .round = false};
+}
+
+bool shape_contains(engine::math::Vec2 center, Shape shape, engine::math::Vec2 point) {
+    if (shape.round) {
+        return engine::math::length(point - center) <= shape.size.x / 2.0f;
+    }
+    return box_contains(center, shape.size, point);
 }
 
 bool box_contains(engine::math::Vec2 center, engine::math::Vec2 size, engine::math::Vec2 point) {
@@ -51,23 +65,22 @@ bool box_contains(engine::math::Vec2 center, engine::math::Vec2 size, engine::ma
 }
 
 bool host_contains(engine::math::Vec2 center, engine::math::Vec2 point) {
-    return box_contains(center, device_size(DeviceKind::Host), point);
+    return shape_contains(center, device_shape(DeviceKind::Host), point);
 }
 
-engine::math::Vec2 cable_exit(engine::math::Vec2 center, engine::math::Vec2 size,
-                              engine::math::Vec2 toward) {
+engine::math::Vec2 cable_exit(engine::math::Vec2 center, Shape shape, engine::math::Vec2 toward) {
     const engine::math::Vec2 delta = toward - center;
-    const float t = exit_parameter(size, delta);
+    const float t = exit_parameter(shape, delta);
     if (t > 1.0f) {
-        // No direction, or the point is inside the box.
+        // No direction, or the point is inside the outline.
         return center;
     }
     return center + (delta * t);
 }
 
-engine::math::Vec2 port_label_position(engine::math::Vec2 center, engine::math::Vec2 size,
+engine::math::Vec2 port_label_position(engine::math::Vec2 center, Shape shape,
                                        engine::math::Vec2 toward, float distance) {
-    const engine::math::Vec2 exit = cable_exit(center, size, toward);
+    const engine::math::Vec2 exit = cable_exit(center, shape, toward);
     const engine::math::Vec2 delta = toward - center;
     const float length = engine::math::length(delta);
     if (length == 0.0f) {
@@ -76,9 +89,9 @@ engine::math::Vec2 port_label_position(engine::math::Vec2 center, engine::math::
     return exit + (delta * (distance / length));
 }
 
-engine::math::Vec2 queue_bar_center(engine::math::Vec2 center, engine::math::Vec2 size,
+engine::math::Vec2 queue_bar_center(engine::math::Vec2 center, Shape shape,
                                     engine::math::Vec2 toward) {
-    const engine::math::Vec2 exit = cable_exit(center, size, toward);
+    const engine::math::Vec2 exit = cable_exit(center, shape, toward);
     const engine::math::Vec2 delta = toward - center;
     const float length = engine::math::length(delta);
     if (length == 0.0f) {
@@ -127,7 +140,7 @@ Item hit_test(const design::Document& doc, engine::math::Vec2 world, float link_
     for (const DeviceConfig& device : std::views::reverse(doc.network.devices)) {
         const auto position = doc.positions.find(device.id);
         if ((position != doc.positions.end()) &&
-            box_contains(to_vec2(position->second), device_size(device.kind), world)) {
+            shape_contains(to_vec2(position->second), device_shape(device.kind), world)) {
             return device_item(device.id);
         }
     }
@@ -184,9 +197,8 @@ engine::math::Vec2 snap_to_grid(engine::math::Vec2 point, float spacing) {
     };
 }
 
-engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 from_size,
-                                  engine::math::Vec2 to, engine::math::Vec2 to_size,
-                                  float progress) {
+engine::math::Vec2 frame_position(engine::math::Vec2 from, Shape from_shape, engine::math::Vec2 to,
+                                  Shape to_shape, float progress) {
     // The cable is from + t * (to - from), t from 0 to 1. It leaves the first
     // rectangle at t = start and enters the second at t = end (by symmetry, 1
     // minus where it would leave the second going the other way). The visible
@@ -195,8 +207,8 @@ engine::math::Vec2 frame_position(engine::math::Vec2 from, engine::math::Vec2 fr
     if ((delta.x == 0.0f) && (delta.y == 0.0f)) {
         return from;
     }
-    const float start = exit_parameter(from_size, delta);
-    const float end = 1.0f - exit_parameter(to_size, delta);
+    const float start = exit_parameter(from_shape, delta);
+    const float end = 1.0f - exit_parameter(to_shape, delta);
     if (start >= end) {
         // The rectangles overlap: no visible part.
         return from + (delta * std::clamp((start + end) / 2.0f, 0.0f, 1.0f));
