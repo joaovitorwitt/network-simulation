@@ -158,7 +158,8 @@ void send_frame(Simulation& simulation, SendFrameEvent& send) {
 // A packet a router was forwarding has waited three seconds for ARP in vain.
 // Its second decision repeats the first, with the new time and action.
 void record_next_hop_unreachable(Simulation& simulation, std::size_t device,
-                                 std::uint64_t decision) {
+                                 const detail::FailedForward& failed) {
+    const std::uint64_t decision = failed.decision;
     auto* router = std::get_if<detail::RouterState>(&simulation.devices[device].state);
     const bool known = router != nullptr && decision < simulation.router_decisions.size();
     NETSIM_CORE_ASSERT(known, "a forwarded packet points to no router decision");
@@ -168,6 +169,7 @@ void record_next_hop_unreachable(Simulation& simulation, std::size_t device,
     RouterDecision unreachable = simulation.router_decisions[static_cast<std::size_t>(decision)];
     unreachable.time = current_time(simulation.events);
     unreachable.action = RouterAction::NextHopUnreachable;
+    unreachable.icmp_error_sent = failed.icmp_error_sent;
     simulation.router_decisions.push_back(unreachable);
     ++router->counters.next_hop_unreachable;
 }
@@ -185,8 +187,8 @@ void carry_out(Simulation& simulation, std::size_t device, detail::HostActions& 
     for (SendFailure& failure : actions.failures) {
         simulation.failures.push_back(std::move(failure));
     }
-    for (const std::uint64_t decision : actions.unreachable_forwards) {
-        record_next_hop_unreachable(simulation, device, decision);
+    for (const detail::FailedForward& failed : actions.unreachable_forwards) {
+        record_next_hop_unreachable(simulation, device, failed);
     }
 }
 

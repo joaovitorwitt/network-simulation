@@ -210,8 +210,9 @@ std::optional<RouterDecision> router_receive_frame(RouterState& router, const De
         result.action = RouterAction::NoRoute;
         ++router.counters.no_route;
         // Step 4 let through only frames sent to this card: not a link broadcast.
-        host_send_icmp_error(router.endpoint, config, now, original, false,
-                             IcmpTypeDestinationUnreachable, IcmpCodeNetworkUnreachable, actions);
+        result.icmp_error_sent = host_send_icmp_error(router.endpoint, config, now, original, false,
+                                                      IcmpTypeDestinationUnreachable,
+                                                      IcmpCodeNetworkUnreachable, actions);
         return result;
     }
     const Ipv4Address next_hop = route->next_hop.value_or(header.destination);
@@ -223,8 +224,9 @@ std::optional<RouterDecision> router_receive_frame(RouterState& router, const De
     if (header.ttl <= 1) {
         result.action = RouterAction::TtlExpired;
         ++router.counters.ttl_expired;
-        host_send_icmp_error(router.endpoint, config, now, original, false, IcmpTypeTimeExceeded,
-                             IcmpCodeTtlExceeded, actions);
+        result.icmp_error_sent =
+            host_send_icmp_error(router.endpoint, config, now, original, false,
+                                 IcmpTypeTimeExceeded, IcmpCodeTtlExceeded, actions);
         return result;
     }
 

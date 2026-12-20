@@ -367,9 +367,10 @@ void give_up(HostState& host, std::vector<Resolution>::iterator resolution,
     host.resolutions.erase(resolution);
     for (const WaitingPacket& waiting : all_waiting) {
         if (waiting.decision.has_value()) {
-            actions.unreachable_forwards.push_back(*waiting.decision);
-            host_send_icmp_error(host, config, now, waiting.packet, false,
-                                 IcmpTypeDestinationUnreachable, IcmpCodeHostUnreachable, actions);
+            const bool sent = host_send_icmp_error(host, config, now, waiting.packet, false,
+                                                   IcmpTypeDestinationUnreachable,
+                                                   IcmpCodeHostUnreachable, actions);
+            actions.unreachable_forwards.push_back(FailedForward{*waiting.decision, sent});
             continue;
         }
         const std::vector<std::uint8_t>& packet = waiting.packet;

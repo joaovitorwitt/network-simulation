@@ -617,6 +617,7 @@ TEST_CASE("A packet with TTL 1 is not forwarded; with TTL 2 it arrives with 1", 
     const std::span<const RouterDecision> decisions = decisions_of(expired);
     REQUIRE(decisions.size() == 1);
     CHECK(decisions[0].action == RouterAction::TtlExpired);
+    CHECK(decisions[0].icmp_error_sent);
     CHECK(decisions[0].ttl_before == 1);
     CHECK(decisions[0].ttl_after == 1);
     CHECK(decisions[0].out_interface == 1U); // the route was looked up first
@@ -636,6 +637,7 @@ TEST_CASE("A destination with no route is dropped as NoRoute", "[forwarding]") {
     const std::span<const RouterDecision> decisions = decisions_of(sim);
     REQUIRE(decisions.size() == 1);
     CHECK(decisions[0].action == RouterAction::NoRoute);
+    CHECK(decisions[0].icmp_error_sent);
     CHECK_FALSE(decisions[0].route.has_value());
     CHECK_FALSE(decisions[0].next_hop.has_value());
     CHECK_FALSE(decisions[0].out_interface.has_value());
@@ -658,6 +660,8 @@ TEST_CASE("A next hop that never answers ARP is NextHopUnreachable 3 s later", "
     REQUIRE(decisions.size() == 2);
     CHECK(decisions[0].action == RouterAction::Forwarded);
     CHECK(decisions[1].action == RouterAction::NextHopUnreachable);
+    CHECK_FALSE(decisions[0].icmp_error_sent);
+    CHECK(decisions[1].icmp_error_sent);
     CHECK(decisions[1].time == decisions[0].time + (3 * Second));
     CHECK(decisions[1].transmission == decisions[0].transmission);
     CHECK(decisions[1].next_hop == nobody);

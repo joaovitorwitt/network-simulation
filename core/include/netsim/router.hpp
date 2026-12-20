@@ -153,6 +153,10 @@ struct RouterDecision {
     std::optional<std::uint32_t> out_interface;
     std::uint8_t ttl_before = 0; // as it arrived
     std::uint8_t ttl_after = 0;  // in the forwarded packet; ttl_before when not forwarded
+    // Whether the router answered with an ICMP error (time exceeded or
+    // destination unreachable). The rules of host.hpp can forbid it, and
+    // then the packet is dropped in silence.
+    bool icmp_error_sent = false;
     friend bool operator==(const RouterDecision&, const RouterDecision&) = default;
 };
 
