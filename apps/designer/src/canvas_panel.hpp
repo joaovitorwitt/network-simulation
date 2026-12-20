@@ -13,9 +13,11 @@
 //                                    to move it
 //     left click (Host tool)         add a host
 //     left click (Switch tool)       add a switch
+//     left click (Router tool)       add a router
 //     left click (Cable tool)        first device, then second: connect them;
 //                                    on a device with several free
-//                                    interfaces (a switch), a menu asks which
+//                                    interfaces (a switch, a router), a menu
+//                                    asks which
 //     Delete                         remove the selection
 //     Escape                         cancel a cable, then go back to Select
 
@@ -40,6 +42,7 @@ enum class Tool : std::uint8_t {
     Select,
     Host,
     Switch,
+    Router,
     Cable,
 };
 

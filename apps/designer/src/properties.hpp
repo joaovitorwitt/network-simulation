@@ -26,6 +26,7 @@
 #include <netsim/result.hpp>
 #include <netsim/sim_time.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -41,36 +42,57 @@ namespace netsim::designer {
 // so it is not here.
 enum class Field : std::uint8_t {
     Name,          // a device's name
-    Address,       // the address and prefix of a device's first interface
+    Address,       // the address and prefix of one interface (FieldKey::index)
     Gateway,       // a device's default gateway
     Delay,         // a link's propagation delay
     QueueCapacity, // a link's queue capacity
-    PortCount,     // how many ports a switch has
+    PortCount,     // how many ports a switch has, or interfaces a router has
+    // A router's static route: FieldKey::index is its row. The row after the
+    // last route is the one being added (RouteDraft).
+    RouteDestination,
+    RouteNextHop,
 };
 
 // One field of one item: what the text being typed belongs to.
 struct FieldKey {
     Item item;
     Field field = Field::Name;
+    std::uint32_t index = 0; // which interface (Address) or route (Route...)
     friend constexpr bool operator==(const FieldKey&, const FieldKey&) = default;
 };
 
 // The field being edited, and what is in it.
 struct FieldEdit {
     FieldKey key;
-    std::string text;  // what the user typed
-    std::string error; // why the last commit failed; empty before one did
+    std::string text;     // what the user typed
+    std::string error;    // why the last commit failed; empty before one did
+    std::string original; // what the field showed when the edit began
+};
+
+// A route being added. A route needs both its destination and its next hop, so
+// until both can be read they are only here, not in the document.
+struct RouteDraft {
+    DeviceId router;
+    std::string destination;
+    std::string next_hop;
 };
 
 struct PropertiesState {
     // Empty when no field holds text of its own: every field then shows the
     // document's value.
     std::optional<FieldEdit> edit;
+    // Set while the router's route list has a new row.
+    std::optional<RouteDraft> draft = std::nullopt;
 };
 
 // The document's value of a field, as the field shows it: "192.168.1.10/24",
 // "500 ns", "" for an address that is not set. Empty when the item is gone.
 [[nodiscard]] std::string field_text(const design::Document& doc, const FieldKey& key);
+
+// What the field shows when nobody is typing in it: the document's value, or,
+// for the row of a route being added, what was typed there before.
+[[nodiscard]] std::string shown_text(const PropertiesState& state, const design::Document& doc,
+                                     const FieldKey& key);
 
 // The field got the keyboard. Starts editing it with the document's value,
 // unless it is already being edited: then the text typed before, rejected or
@@ -83,11 +105,29 @@ void begin_edit(PropertiesState& state, const design::Document& doc, const Field
 // Does nothing (and succeeds) when no field is being edited.
 Result<void> commit_edit(PropertiesState& state, design::Document& doc);
 
+// Commits the text typed in another field than `key`, when that field has not
+// done it yet: `key` is about to be edited. Text already refused, or not
+// changed, is left alone.
+Result<void> commit_left_behind(PropertiesState& state, design::Document& doc, const FieldKey& key);
+
 // Ends the edit without applying it (Escape).
 void cancel_edit(PropertiesState& state);
 
-// Throws away an edit that belongs to another item than the one selected.
+// Throws away an edit, and a route being added, that belong to another item
+// than the one selected.
 void follow_selection(PropertiesState& state, const Item& selection);
+
+// Throws away an edit whose field no longer shows what it did when the edit
+// began: an undo or a removed route changed what the text was typed over.
+void drop_stale_edit(PropertiesState& state, const design::Document& doc);
+
+// Adds an empty row to the router's route list (a RouteDraft).
+void begin_route(PropertiesState& state, DeviceId router);
+
+// Removes the route at index, as one step. An index past the last route is the
+// row being added: it is just thrown away.
+Result<void> remove_route_row(PropertiesState& state, design::Document& doc, DeviceId router,
+                              std::size_t index);
 
 // Reads the text typed into a field and applies it with the matching
 // document operation. An empty address or gateway means "none".

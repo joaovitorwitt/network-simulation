@@ -76,7 +76,8 @@ void value_row(const char* label, const std::string& value) {
     ImGui::TextUnformatted(value.empty() ? "none" : value.c_str());
 }
 
-// One text field, edited as properties.hpp describes. ImGui is "immediate
+// One text field without a label, as wide as what is left of its row or cell,
+// edited as properties.hpp describes. ImGui is "immediate
 // mode": nothing remembers the field between frames but us. Each frame we
 // hand it the text to show, then ask what happened to it:
 //
@@ -84,27 +85,30 @@ void value_row(const char* label, const std::string& value) {
 //     (every frame)       copy what ImGui has into the edit
 //     IsItemDeactivated   Enter, Tab or a click elsewhere: commit the text
 //                         (Escape also deactivates it: then cancel)
-void text_field(const char* label, const char* hint, const FieldKey& key, design::Document& doc,
-                PropertiesState& state, StatusMessage& status) {
+void field_input(const char* id, const char* name, const char* hint, const FieldKey& key,
+                 design::Document& doc, PropertiesState& state, StatusMessage& status) {
     const bool own_text = state.edit.has_value() && state.edit->key == key;
-    std::string text = own_text ? state.edit->text : field_text(doc, key);
+    std::string text = own_text ? state.edit->text : shown_text(state, doc, key);
     const bool refused = own_text && !state.edit->error.empty();
 
-    row_label(label);
     if (refused) {
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ErrorFieldColor);
         ImGui::PushStyleColor(ImGuiCol_Border, ErrorColor);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
     }
     ImGui::SetNextItemWidth(-1.0f); // to the panel's right edge
-    const std::string id = std::string{"##"} + label;
-    input_text(id.c_str(), hint, text);
+    input_text(id, hint, text);
     if (refused) {
         ImGui::PopStyleVar();
         ImGui::PopStyleColor(2);
     }
 
     if (ImGui::IsItemActivated()) {
+        // A field higher up is drawn first: it takes over before the field
+        // that lost the keyboard has committed what was typed there.
+        if (const Result<void> left = commit_left_behind(state, doc, key); !left) {
+            set_error(status, left.error().message);
+        }
         begin_edit(state, doc, key);
     }
     if (state.edit.has_value() && state.edit->key == key) {
@@ -118,7 +122,7 @@ void text_field(const char* label, const char* hint, const FieldKey& key, design
             if (const Result<void> committed = commit_edit(state, doc); !committed) {
                 set_error(status, committed.error().message);
             } else if (field_text(doc, key) != before) {
-                set_status(status, std::string{label} + " set");
+                set_status(status, std::string{name} + " set");
             }
         }
     }
@@ -128,6 +132,14 @@ void text_field(const char* label, const char* hint, const FieldKey& key, design
         ImGui::TextWrapped("%s", state.edit->error.c_str());
         ImGui::PopStyleColor();
     }
+}
+
+// A labelled text field on its own row.
+void text_field(const char* label, const char* hint, const FieldKey& key, design::Document& doc,
+                PropertiesState& state, StatusMessage& status) {
+    row_label(label);
+    const std::string id = std::string{"##"} + label;
+    field_input(id.c_str(), label, hint, key, doc, state, status);
 }
 
 // What validate() says about this item, under its settings.
@@ -415,10 +427,156 @@ void draw_switch(design::Document& doc, const DeviceConfig& device, PropertiesSt
     draw_port_table(doc, device);
 }
 
+// A table whose columns with text fields share what the others leave.
+bool begin_settings_table(const char* id, int columns) {
+    // NOLINTBEGIN(bugprone-signed-bitwise): ImGui's flags are int enums.
+    const ImGuiTableFlags flags =
+        ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+    // NOLINTEND(bugprone-signed-bitwise)
+    return ImGui::BeginTable(id, columns, flags);
+}
+
+// Every interface of a router: its name, its address and what it is plugged
+// into. Hovering the name shows the MAC address. read_only during a run.
+void draw_router_interfaces(design::Document& doc, const DeviceConfig& device,
+                            PropertiesState& state, bool read_only, StatusMessage& status) {
+    ImGui::SeparatorText("Interfaces");
+    if (!begin_settings_table("interfaces", 3)) {
+        return;
+    }
+    ImGui::TableSetupColumn("Name");
+    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Connected to");
+    ImGui::TableHeadersRow();
+    const Item item = device_item(device.id);
+    // The size is read on every turn: a field above may have changed it.
+    for (std::uint32_t i = 0; i < device.interfaces.size(); ++i) {
+        const InterfaceConfig& interface = device.interfaces[i];
+        const FieldKey key{.item = item, .field = Field::Address, .index = i};
+        ImGui::TableNextRow();
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(interface.name.c_str());
+        ImGui::SetItemTooltip("MAC %s", to_string(interface.mac).c_str());
+        ImGui::TableNextColumn();
+        if (read_only) {
+            const std::string address = field_text(doc, key);
+            ImGui::TextUnformatted(address.empty() ? "none" : address.c_str());
+        } else {
+            const std::string name = "Address of " + interface.name;
+            field_input("##address", name.c_str(), "192.0.2.254/24", key, doc, state, status);
+        }
+        ImGui::TableNextColumn();
+        const std::string peer = port_peer(doc, device.id, i);
+        if (peer.empty()) {
+            ImGui::TextDisabled("free");
+        } else {
+            ImGui::TextUnformatted(peer.c_str());
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+// A router's static routes, a row each, with the row being added (RouteDraft)
+// after them.
+void draw_router_routes(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
+                        bool read_only, StatusMessage& status) {
+    ImGui::SeparatorText("Static routes");
+    const Item item = device_item(device.id);
+    const bool adding = !read_only && state.draft.has_value() && (state.draft->router == device.id);
+    if (device.routes.empty() && !adding) {
+        hint("None.");
+    } else if (begin_settings_table("routes", read_only ? 2 : 3)) {
+        ImGui::TableSetupColumn("Destination", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Next hop", ImGuiTableColumnFlags_WidthStretch);
+        if (!read_only) {
+            ImGui::TableSetupColumn("##remove");
+        }
+        ImGui::TableHeadersRow();
+        std::optional<std::size_t> removed;
+        // Both sizes are read on every turn: a field may add the draft's route.
+        for (std::uint32_t i = 0;
+             i < device.routes.size() +
+                     ((state.draft.has_value() && !read_only) ? std::size_t{1} : std::size_t{0});
+             ++i) {
+            const FieldKey destination{.item = item, .field = Field::RouteDestination, .index = i};
+            const FieldKey next_hop{.item = item, .field = Field::RouteNextHop, .index = i};
+            ImGui::TableNextRow();
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextColumn();
+            if (read_only) {
+                ImGui::TextUnformatted(field_text(doc, destination).c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(field_text(doc, next_hop).c_str());
+            } else {
+                field_input("##destination", "Destination", "0.0.0.0/0", destination, doc, state,
+                            status);
+                ImGui::TableNextColumn();
+                field_input("##next_hop", "Next hop", "192.0.2.1", next_hop, doc, state, status);
+                ImGui::TableNextColumn();
+                if (ImGui::Button("x")) {
+                    removed = i;
+                }
+                ImGui::SetItemTooltip("Remove this route");
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        // After the loop, so no row is drawn from a list that just shrank.
+        if (removed.has_value()) {
+            if (const Result<void> done = remove_route_row(state, doc, device.id, *removed);
+                !done) {
+                set_error(status, done.error().message);
+            } else {
+                set_status(status, "Route removed");
+            }
+        }
+    }
+    if (read_only) {
+        return;
+    }
+    ImGui::BeginDisabled(state.draft.has_value());
+    if (ImGui::Button("Add route")) {
+        begin_route(state, device.id);
+    }
+    ImGui::EndDisabled();
+    hint("The subnets of the interfaces need no route. 0.0.0.0/0 is the default route.");
+}
+
+// A router: its name and interface count, its interfaces and its static
+// routes. It has no default gateway: its default route is one of its routes.
+void draw_router(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
+                 const ProblemList& problems, const RunView& view, StatusMessage& status) {
+    const Item item = device_item(device.id);
+    ImGui::TextUnformatted(device.name.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("(router)");
+    ImGui::Separator();
+    const bool running = (view.run != nullptr);
+    if (running) {
+        value_row("Name", device.name);
+    } else {
+        text_field("Name", "", FieldKey{item, Field::Name}, doc, state, status);
+        text_field("Interfaces", "2 to 16", FieldKey{item, Field::PortCount}, doc, state, status);
+    }
+    draw_item_problems(problems, item);
+    draw_router_interfaces(doc, device, state, running, status);
+    draw_router_routes(doc, device, state, running, status);
+    if (running && (view.tables != nullptr)) {
+        draw_arp_cache(*view.run, device, *view.tables);
+    }
+}
+
 void draw_device(design::Document& doc, const DeviceConfig& device, PropertiesState& state,
                  const ProblemList& problems, const RunView& view, StatusMessage& status) {
     if (device.kind == DeviceKind::Switch) {
         draw_switch(doc, device, state, problems, view, status);
+        return;
+    }
+    if (device.kind == DeviceKind::Router) {
+        draw_router(doc, device, state, problems, view, status);
         return;
     }
     const RunSession* run = view.run;
@@ -553,6 +711,7 @@ void draw_properties_panel(const char* title, design::Document& doc, const Item&
     const RunSession* run = view.run;
     // Text typed for another item is dropped before anything is drawn.
     follow_selection(state, selection);
+    drop_stale_edit(state, doc);
     if (run != nullptr) {
         // Nothing can be edited during a run.
         cancel_edit(state);
@@ -566,7 +725,8 @@ void draw_properties_panel(const char* title, design::Document& doc, const Item&
     // the text it holds while typing) never carries over to the other.
     switch (selection.kind) {
         case ItemKind::None:
-            ImGui::TextDisabled("Select a host, a switch or a cable to see its settings.");
+            ImGui::TextDisabled(
+                "Select a host, a switch, a router or a cable to see its settings.");
             break;
         case ItemKind::Device:
             if (const DeviceConfig* device = design::find_device(doc, selection.device)) {
