@@ -1,6 +1,6 @@
 # 0013. The web editor comes after version 1
 
-- Status: Accepted
+- Status: Superseded by 0014
 - Date: 2026-12-12
 
 ## Context
