@@ -92,6 +92,10 @@ struct Document {
 [[nodiscard]] const LinkConfig* link_at(const Document& doc, DeviceId device,
                                         std::uint32_t interface_index);
 
+// "cannot connect \"PC-1\": ..." and what to do about it, for a device whose
+// interfaces all have a cable. The cable tool shows the same text.
+[[nodiscard]] std::string no_free_interface_message(const DeviceConfig& device);
+
 // --- Operations ----------------------------------------------------------------
 
 // Adds a host at position and returns its id. The host is named after the

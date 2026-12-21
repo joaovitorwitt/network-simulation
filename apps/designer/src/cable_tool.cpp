@@ -92,12 +92,12 @@ CableOutcome click_device(design::Document& doc, CableDraft& draft, DeviceId dev
                                  ": it does not exist");
     }
     if (draft.start.has_value() && (draft.start->device == device)) {
-        return failed(draft, "cannot connect \"" + config->name + "\" to itself");
+        return failed(draft, "cannot connect \"" + config->name +
+                                 "\" to itself; click a different device");
     }
     std::vector<std::uint32_t> free = free_interfaces(doc, device);
     if (free.empty()) {
-        return failed(draft,
-                      "cannot connect \"" + config->name + "\": all its interfaces are in use");
+        return failed(draft, design::no_free_interface_message(*config));
     }
     if (free.size() == 1) {
         return use_interface(doc, draft, LinkEndpoint{device, free.front()});

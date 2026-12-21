@@ -125,7 +125,9 @@ TEST_CASE("connecting to a host whose only interface is in use fails", "[design]
     const Result<LinkId> link = connect(doc, pc3, DeviceId{1});
 
     REQUIRE(!link);
-    CHECK(link.error().message == "cannot connect \"PC-1\": all its interfaces are in use");
+    CHECK(
+        link.error().message ==
+        "cannot connect \"PC-1\": its only interface already has a cable; remove the cable first");
     CHECK(doc == before);
 }
 
@@ -140,7 +142,8 @@ TEST_CASE("connect fails for missing devices and for a device and itself", "[des
 
     const Result<LinkId> itself = connect(doc, pc1, pc1);
     REQUIRE(!itself);
-    CHECK(itself.error().message == "cannot connect \"PC-1\" to itself");
+    CHECK(itself.error().message ==
+          "cannot connect \"PC-1\" to itself; click a different device for the other end");
 
     CHECK(doc == before);
 }
@@ -236,12 +239,12 @@ TEST_CASE("rename_device checks the new name", "[design]") {
 
     const Result<void> empty = rename_device(doc, DeviceId{1}, "");
     REQUIRE(!empty);
-    CHECK(empty.error().message == "cannot rename device 1: the name is empty");
+    CHECK(empty.error().message == "cannot rename \"web-server\": the name is empty; type a name");
 
     const Result<void> taken = rename_device(doc, DeviceId{1}, "PC-2");
     REQUIRE(!taken);
-    CHECK(taken.error().message ==
-          "cannot rename device 1 to \"PC-2\": another device has this name");
+    CHECK(taken.error().message == "cannot rename \"web-server\" to \"PC-2\": another device has "
+                                   "this name; choose a different one");
 
     const Result<void> missing = rename_device(doc, DeviceId{5}, "x");
     REQUIRE(!missing);
@@ -443,20 +446,21 @@ TEST_CASE("set_interface_count adds and removes ports at the end", "[design][swi
         const Document before = doc;
         const Result<void> result = set_interface_count(doc, sw, 2);
         REQUIRE_FALSE(result);
-        CHECK(result.error().message ==
-              "cannot give \"SW-1\" 2 ports: port3 has a cable: remove it first");
+        CHECK(result.error().message == "cannot give \"SW-1\" 2 ports: port3 has a cable: remove "
+                                        "the cable first, or choose a larger count");
         CHECK(doc == before);
     }
     SECTION("invalid counts and hosts: nothing changes") {
         const Document before = doc;
         const Result<void> few = set_interface_count(doc, sw, SwitchMinPortCount - 1);
         REQUIRE_FALSE(few);
-        CHECK(few.error().message == "cannot give \"SW-1\" 1 ports: a switch has from 2 to 48");
+        CHECK(few.error().message == "cannot give \"SW-1\" 1 port: a switch has from 2 to 48 "
+                                     "ports; type a number in that range");
         CHECK_FALSE(set_interface_count(doc, sw, SwitchMaxPortCount + 1));
         const Result<void> host = set_interface_count(doc, pc, 4);
         REQUIRE_FALSE(host);
         CHECK(host.error().message ==
-              "cannot change the interfaces of \"PC-1\": a host has exactly one");
+              "cannot change the interfaces of \"PC-1\": a host has exactly one interface");
         CHECK(doc == before);
     }
     SECTION("a device that does not exist") {
@@ -505,7 +509,8 @@ TEST_CASE("connect can name both interfaces", "[design][switch]") {
 
         const Result<LinkId> itself = connect(doc, LinkEndpoint{sw, 0}, LinkEndpoint{sw, 1});
         REQUIRE_FALSE(itself);
-        CHECK(itself.error().message == "cannot connect \"SW-1\" to itself");
+        CHECK(itself.error().message ==
+              "cannot connect \"SW-1\" to itself; click a different device for the other end");
         CHECK(doc == before);
     }
     SECTION("a device that does not exist") {
@@ -569,7 +574,8 @@ TEST_CASE("a router's interface count can be changed within 2 to 16", "[design][
     const Document before = doc;
     const Result<void> few = set_interface_count(doc, router, 1);
     REQUIRE_FALSE(few);
-    CHECK(few.error().message == "cannot give \"R-1\" 1 interfaces: a router has from 2 to 16");
+    CHECK(few.error().message == "cannot give \"R-1\" 1 interface: a router has from 2 to 16 "
+                                 "interfaces; type a number in that range");
     CHECK_FALSE(set_interface_count(doc, router, 17));
     CHECK(doc == before);
 }
@@ -584,8 +590,8 @@ TEST_CASE("a router's interface with a cable is not removed", "[design][router]"
     const Document before = doc;
     const Result<void> result = set_interface_count(doc, router, 2);
     REQUIRE_FALSE(result);
-    CHECK(result.error().message ==
-          "cannot give \"R-1\" 2 interfaces: eth2 has a cable: remove it first");
+    CHECK(result.error().message == "cannot give \"R-1\" 2 interfaces: eth2 has a cable: remove "
+                                    "the cable first, or choose a larger count");
     CHECK(doc == before);
 }
 

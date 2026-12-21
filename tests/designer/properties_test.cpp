@@ -153,7 +153,7 @@ TEST_CASE("each field reads its own kind of text", "[designer][properties]") {
     SECTION("a name that another device has is refused") {
         const Result<void> applied = designer::apply_field(doc, {pc1, Field::Name}, "PC-2");
         REQUIRE_FALSE(applied);
-        CHECK(applied.error().message.ends_with("another device has this name"));
+        CHECK(applied.error().message.ends_with("choose a different one"));
         REQUIRE(designer::apply_field(doc, {pc1, Field::Name}, "Laptop"));
         CHECK(designer::field_text(doc, {pc1, Field::Name}) == "Laptop");
     }
@@ -249,8 +249,8 @@ TEST_CASE("a switch's port count is typed as a number", "[designer][properties]"
     designer::begin_edit(state, doc, ports);
     edit_of(state).text = "8";
     CHECK(!designer::commit_edit(state, doc));
-    CHECK(edit_of(state).error ==
-          "cannot give \"SW-1\" 8 ports: port24 has a cable: remove it first");
+    CHECK(edit_of(state).error == "cannot give \"SW-1\" 8 ports: port24 has a cable: remove the "
+                                  "cable first, or choose a larger count");
     CHECK(designer::field_text(doc, ports) == "24");
 }
 
