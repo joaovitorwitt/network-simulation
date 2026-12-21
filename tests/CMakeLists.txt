@@ -339,6 +339,7 @@ if(TARGET designer_logic)
         designer/edit_history_test.cpp
         designer/example_designs_test.cpp
         designer/frame_inspector_test.cpp
+        designer/large_design_test.cpp
         designer/live_tables_test.cpp
         designer/packet_comparison_test.cpp
         designer/properties_test.cpp
