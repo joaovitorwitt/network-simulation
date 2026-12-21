@@ -70,7 +70,7 @@ jobs:
         shell: bash
         run: |
           cd build/release/package
-          ls -l *.zip *.tar.gz 2>/dev/null
+          ls -l
           if [ "$RUNNER_OS" = Linux ]; then
             tar tzf ./*.tar.gz
             ldd netsim-*/netsim-designer || true

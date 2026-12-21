@@ -39,7 +39,7 @@ set(stage "${stage_root}/${package_name}")
 # --- Build ----------------------------------------------------------------------------
 foreach(step
     "--preset;release;-DNETSIM_STATIC_RUNTIME=ON"
-    "--build;--preset;release;--target;netsim;netsim_designer")
+    "--build;--preset;release;--target;netsim_cli;netsim_designer")
     execute_process(COMMAND "${CMAKE_COMMAND}" ${step}
         WORKING_DIRECTORY "${repo_root}" RESULT_VARIABLE result)
     if(NOT result EQUAL 0)
