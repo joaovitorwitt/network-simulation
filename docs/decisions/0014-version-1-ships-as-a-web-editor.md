@@ -1,6 +1,6 @@
 # 0014. Version 1 ships as a web editor
 
-- Status: Accepted
+- Status: Superseded by 0015
 - Date: 2026-12-19
 
 ## Context

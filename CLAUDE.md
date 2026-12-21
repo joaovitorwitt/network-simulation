@@ -42,7 +42,7 @@ something doesn't fit.
    `docs/decisions/carcosa/` (comments cite "carcosa ADR-NNNN").
 3. **Design tool** (future, `apps/designer/`): editor, inspectors, diagrams, on the engine and
    the core. Design documents and their JSON go in `design/` (docs/decisions/0010). The web
-   build is how version 1 is published (docs/decisions/0014); keep the code portable to it.
+   build comes after version 1 (docs/decisions/0013, 0015); keep the code portable to it.
 
 The core **never** depends on the engine or the presentation layer.
 
