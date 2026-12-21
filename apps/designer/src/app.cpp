@@ -19,6 +19,7 @@
 #include "edit_menu.hpp"
 #include "file_menu.hpp"
 #include "frames_panel.hpp"
+#include "help_menu.hpp"
 #include "live_tables.hpp"
 #include "properties.hpp"
 #include "properties_panel.hpp"
@@ -112,6 +113,10 @@ void draw_menu_bar(App& app) {
         if (ImGui::MenuItem("Reset layout")) {
             app.layout_built = false;
         }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Help")) {
+        draw_help_menu_items(app);
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();

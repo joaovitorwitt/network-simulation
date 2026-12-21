@@ -33,6 +33,7 @@ add_executable(netsim_designer
     src/file_menu.cpp
     src/follow_view.cpp
     src/frames_panel.cpp
+    src/help_menu.cpp
     src/properties_panel.cpp
     src/run_panel.cpp
     src/text_input.cpp
@@ -50,3 +51,4 @@ netsim_set_project_options(netsim_designer)
 netsim_copy_assets(netsim_designer)
 netsim_copy_notices(netsim_designer)
 netsim_copy_examples(netsim_designer)
+netsim_copy_guide(netsim_designer)
