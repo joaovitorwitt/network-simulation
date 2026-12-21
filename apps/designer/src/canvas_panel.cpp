@@ -595,6 +595,96 @@ void draw_switch_ports(ImDrawList& draw_list, const Canvas& canvas, const design
     }
 }
 
+// --- Figures (#81) -------------------------------------------------------------
+// Drawn with ImDrawList primitives (lines, rectangles, triangles) instead of
+// images: they are made at the zoomed size every frame, so they are sharp from
+// 25% to 400% with no texture to stretch, need no asset or license, and work
+// the same on the web build.
+
+constexpr ImVec4 FigureColor{0.93f, 0.95f, 0.98f, 0.92f};
+
+// An arrow from `from` to `to` (screen points), with a triangular head.
+void draw_arrow(ImDrawList& draw_list, ImVec2 from, ImVec2 to, ImU32 color, float thickness,
+                float head) {
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    const float length = std::sqrt((dx * dx) + (dy * dy));
+    if (length <= 0.0f) {
+        return;
+    }
+    const ImVec2 along{dx / length, dy / length};
+    const ImVec2 across{-along.y, along.x};
+    const ImVec2 base{to.x - (along.x * head), to.y - (along.y * head)};
+    draw_list.AddLine(from, base, color, thickness);
+    draw_list.AddTriangleFilled(
+        to, ImVec2{base.x + (across.x * head * 0.6f), base.y + (across.y * head * 0.6f)},
+        ImVec2{base.x - (across.x * head * 0.6f), base.y - (across.y * head * 0.6f)}, color);
+}
+
+// A monitor on a stand.
+void draw_computer_figure(ImDrawList& draw_list, ImVec2 min, ImVec2 max, ImU32 color, float line) {
+    const float width = max.x - min.x;
+    const float height = max.y - min.y;
+    const float screen_bottom = min.y + (height * 0.72f);
+    draw_list.AddRect(min, ImVec2{max.x, screen_bottom}, color, height * 0.08f, 0, line);
+    draw_list.AddRectFilled(ImVec2{min.x + (line * 2.0f), min.y + (line * 2.0f)},
+                            ImVec2{max.x - (line * 2.0f), screen_bottom - (line * 2.0f)},
+                            (color & 0x00FFFFFFu) | 0x40000000u);
+    const float middle = min.x + (width / 2.0f);
+    draw_list.AddLine(ImVec2{middle, screen_bottom}, ImVec2{middle, max.y}, color, line);
+    draw_list.AddLine(ImVec2{middle - (width * 0.22f), max.y},
+                      ImVec2{middle + (width * 0.22f), max.y}, color, line * 1.5f);
+}
+
+// A flat box with an arrow each way: frames go in and out.
+void draw_switch_figure(ImDrawList& draw_list, ImVec2 min, ImVec2 max, ImU32 color, float line) {
+    const float height = max.y - min.y;
+    draw_list.AddRect(min, max, color, height * 0.12f, 0, line);
+    const float margin = height * 0.22f;
+    const float head = height * 0.28f;
+    const float upper = min.y + (height * 0.34f);
+    const float lower = min.y + (height * 0.68f);
+    draw_arrow(draw_list, ImVec2{min.x + margin, upper}, ImVec2{max.x - margin, upper}, color, line,
+               head);
+    draw_arrow(draw_list, ImVec2{max.x - margin, lower}, ImVec2{min.x + margin, lower}, color, line,
+               head);
+}
+
+// Four arrows out from the middle: a router sends frames any way.
+void draw_router_figure(ImDrawList& draw_list, ImVec2 min, ImVec2 max, ImU32 color, float line) {
+    const ImVec2 middle{(min.x + max.x) / 2.0f, (min.y + max.y) / 2.0f};
+    const float reach = (max.x - min.x) / 2.0f;
+    const float head = reach * 0.5f;
+    draw_arrow(draw_list, ImVec2{middle.x - (reach * 0.2f), middle.y},
+               ImVec2{middle.x - reach, middle.y}, color, line, head);
+    draw_arrow(draw_list, ImVec2{middle.x + (reach * 0.2f), middle.y},
+               ImVec2{middle.x + reach, middle.y}, color, line, head);
+    draw_arrow(draw_list, ImVec2{middle.x, middle.y - (reach * 0.2f)},
+               ImVec2{middle.x, middle.y - reach}, color, line, head);
+    draw_arrow(draw_list, ImVec2{middle.x, middle.y + (reach * 0.2f)},
+               ImVec2{middle.x, middle.y + reach}, color, line, head);
+}
+
+void draw_figure(ImDrawList& draw_list, const Canvas& canvas, Figure figure,
+                 const DeviceLayout& layout) {
+    const Vec2 half = layout.figure_size * 0.5f;
+    const ImVec2 min = to_screen(canvas, layout.figure_center - half);
+    const ImVec2 max = to_screen(canvas, layout.figure_center + half);
+    const ImU32 color = to_u32(FigureColor);
+    const float line = std::max(1.5f * canvas.camera.zoom, 1.0f);
+    switch (figure) {
+        case Figure::Computer:
+            draw_computer_figure(draw_list, min, max, color, line);
+            break;
+        case Figure::Switch:
+            draw_switch_figure(draw_list, min, max, color, line);
+            break;
+        case Figure::Router:
+            draw_router_figure(draw_list, min, max, color, line);
+            break;
+    }
+}
+
 void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Document& doc,
                   const CanvasState& state, const Item& hovered) {
     const float zoom = canvas.camera.zoom;
@@ -641,12 +731,13 @@ void draw_devices(ImDrawList& draw_list, const Canvas& canvas, const design::Doc
             draw_list.AddRect(top_left, bottom_right, to_u32(border), rounding, 0, thickness);
         }
 
+        const DeviceLayout layout = device_layout(device.kind, center);
+        draw_figure(draw_list, canvas, figure_for(device.kind), layout);
+
         // The name. Text is drawn at the zoomed size, so ImGui renders the
         // glyphs at that size and they stay sharp (dynamic fonts, ImGui
-        // 1.92+), instead of stretching a small texture. A switch's name sits
-        // above its row of ports.
-        const float name_y = is_switch ? center.y - (SwitchPortRowHeight / 2.0f) : center.y;
-        centered_text(draw_list, canvas, {center.x, name_y}, NameFontSize, TextColor, device.name);
+        // 1.92+), instead of stretching a small texture.
+        centered_text(draw_list, canvas, layout.name_center, NameFontSize, TextColor, device.name);
 
         // Under the box: a host's address, a switch's port count. A router's
         // addresses, one per interface, are in the Properties panel.

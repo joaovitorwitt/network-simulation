@@ -337,3 +337,41 @@ TEST_CASE("a cable leaves a router at the circle's edge", "[designer][canvas]") 
     CHECK(designer::cable_exit(center, router, center) == center);
     CHECK(designer::cable_exit(center, router, {10.0f, 10.0f}) == center);
 }
+
+TEST_CASE("each kind of device has its own figure", "[designer][canvas]") {
+    CHECK(designer::figure_for(netsim::DeviceKind::Host) == designer::Figure::Computer);
+    CHECK(designer::figure_for(netsim::DeviceKind::Switch) == designer::Figure::Switch);
+    CHECK(designer::figure_for(netsim::DeviceKind::Router) == designer::Figure::Router);
+}
+
+TEST_CASE("the figure fits in the box and clears the name and the ports", "[designer][canvas]") {
+    const Vec2 center{200.0f, -50.0f};
+    for (const netsim::DeviceKind kind :
+         {netsim::DeviceKind::Host, netsim::DeviceKind::Switch, netsim::DeviceKind::Router}) {
+        const designer::Shape shape = designer::device_shape(kind);
+        const designer::DeviceLayout layout = designer::device_layout(kind, center);
+        const Vec2 half = layout.figure_size * 0.5f;
+        // Every corner of the figure is inside the outline.
+        const std::array<Vec2, 4> corners{
+            Vec2{half.x, half.y},
+            Vec2{-half.x, half.y},
+            Vec2{half.x, -half.y},
+            Vec2{-half.x, -half.y},
+        };
+        for (const Vec2 corner : corners) {
+            CHECK(designer::shape_contains(center, shape, layout.figure_center + corner));
+        }
+        // The figure and the name do not overlap: the name is a line of text
+        // 16 units tall (NameFontSize), at least 20 wide.
+        const float figure_bottom = layout.figure_center.y + half.y;
+        const float figure_right = layout.figure_center.x + half.x;
+        const float name_top = layout.name_center.y - 8.0f;
+        const float name_left = layout.name_center.x - 10.0f;
+        CHECK((figure_bottom <= name_top || figure_right <= name_left));
+        if (kind == netsim::DeviceKind::Switch) {
+            // And it stays above the row of ports.
+            const designer::PortSlot slot = designer::switch_port_slot(center, 8, 0);
+            CHECK(figure_bottom <= slot.center.y - (slot.size.y / 2.0f));
+        }
+    }
+}
