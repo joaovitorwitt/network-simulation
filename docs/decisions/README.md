@@ -20,8 +20,9 @@ that supersedes the old one, so the history of *why* is kept.
 | [0010](0010-design-documents-and-library-layout.md) | Design documents and library layout | Accepted |
 | [0011](0011-editor-interface-with-dear-imgui.md) | Editor interface and diagram drawn with Dear ImGui | Accepted |
 | [0012](0012-linux-is-the-reference-behavior.md) | Linux is the reference where RFCs leave a choice | Accepted |
-| [0013](0013-web-editor-after-version-1.md) | The web editor comes after version 1 | Superseded by 0014 |
-| [0014](0014-version-1-ships-as-a-web-editor.md) | Version 1 ships as a web editor | Accepted |
+| [0013](0013-web-editor-after-version-1.md) | The web editor comes after version 1 | Accepted, restored by 0015 |
+| [0014](0014-version-1-ships-as-a-web-editor.md) | Version 1 ships as a web editor | Superseded by 0015 |
+| [0015](0015-version-1-ships-as-downloads.md) | Version 1 ships as downloads; the web editor comes after | Accepted |
 
 [carcosa/](carcosa/) holds carcosa's records 0001–0015, copied unchanged with the engine
 code from carcosa v0.1.0 ([0005](0005-one-time-copy-of-the-carcosa-engine.md)). They explain

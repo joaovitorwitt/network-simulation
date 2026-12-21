@@ -63,8 +63,8 @@ on a real one.
   CTest smoke test that starts `netsim-designer --smoke-test`.
 - **apps/designer** (`netsim-designer`) — the design tool: editor, inspectors and
   diagrams, built on the engine and the core, for desktop and, via
-  Emscripten, for the browser ([decisions/0011](decisions/0011-editor-interface-with-dear-imgui.md),
-  [decisions/0014](decisions/0014-version-1-ships-as-a-web-editor.md)). Today it opens a window
+  Emscripten ([decisions/0011](decisions/0011-editor-interface-with-dear-imgui.md),
+  [decisions/0013](decisions/0013-web-editor-after-version-1.md)). Today it opens a window
   with a menu bar, a status bar and three empty panels (Diagram, Properties, Frames)
   docked like an IDE; `--smoke-test` starts it without a screen, for CI.
 
