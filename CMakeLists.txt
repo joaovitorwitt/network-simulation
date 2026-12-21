@@ -43,6 +43,12 @@ option(NETSIM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)
 option(NETSIM_FORCE_ASSERTS "Keep NETSIM_ASSERT and NETSIM_CORE_ASSERT enabled in Release builds too" OFF)
 # The tshark tests are skipped when tshark is missing; CI sets this so they cannot be.
 option(NETSIM_REQUIRE_TSHARK "Fail to configure when tshark (Wireshark) is not found" OFF)
+# Release archives (tools/package-release.cmake) must run on a computer without Visual Studio:
+# link the MSVC runtime into the program instead of needing vcruntime140.dll next to it.
+option(NETSIM_STATIC_RUNTIME "Link the MSVC C++ runtime statically (MSVC only)" OFF)
+if(MSVC AND NETSIM_STATIC_RUNTIME)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # Engine modules (engine/, copied from carcosa v0.1.0; see ADR-0005). The
 # simulation core needs none of them; turning them off skips the SDL3, Dear
