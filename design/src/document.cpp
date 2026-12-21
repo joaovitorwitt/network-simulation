@@ -359,8 +359,9 @@ Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b) {
         return Error{"cannot connect " + describe_device(b) + ": it does not exist"};
     }
     if (a == b) {
-        return Error{"cannot connect \"" + device_a->name +
-                     "\" to itself; click a different device for the other end"};
+        const std::string message = "cannot connect \"" + device_a->name +
+                                    "\" to itself; click a different device for the other end";
+        return Error{message};
     }
     const std::optional<std::uint32_t> interface_a = first_free_interface(doc, *device_a);
     if (!interface_a) {
@@ -383,8 +384,9 @@ Result<LinkId> connect(Document& doc, LinkEndpoint a, LinkEndpoint b) {
         return Error{"cannot connect " + describe_device(b.device) + ": it does not exist"};
     }
     if (a.device == b.device) {
-        return Error{"cannot connect \"" + device_a->name +
-                     "\" to itself; click a different device for the other end"};
+        const std::string message = "cannot connect \"" + device_a->name +
+                                    "\" to itself; click a different device for the other end";
+        return Error{message};
     }
     if (std::optional<std::string> problem = end_problem(doc, *device_a, a.interface_index)) {
         return Error{"cannot connect: " + *problem};
