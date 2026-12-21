@@ -352,8 +352,13 @@ TEST_CASE("the figure fits in the box and clears the name and the ports", "[desi
         const designer::DeviceLayout layout = designer::device_layout(kind, center);
         const Vec2 half = layout.figure_size * 0.5f;
         // Every corner of the figure is inside the outline.
-        for (const Vec2 corner : {Vec2{half.x, half.y}, Vec2{-half.x, half.y},
-                                  Vec2{half.x, -half.y}, Vec2{-half.x, -half.y}}) {
+        const std::array<Vec2, 4> corners{
+            Vec2{half.x, half.y},
+            Vec2{-half.x, half.y},
+            Vec2{half.x, -half.y},
+            Vec2{-half.x, -half.y},
+        };
+        for (const Vec2 corner : corners) {
             CHECK(designer::shape_contains(center, shape, layout.figure_center + corner));
         }
         // The figure and the name do not overlap: the name is a line of text
