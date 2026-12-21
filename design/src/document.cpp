@@ -18,6 +18,20 @@
 
 namespace netsim::design {
 
+std::string no_free_interface_message(const DeviceConfig& device) {
+    const std::string refused = "cannot connect \"" + device.name + "\": ";
+    switch (device.kind) {
+        case DeviceKind::Host:
+            return refused + "its only interface already has a cable; remove the cable first";
+        case DeviceKind::Switch:
+            return refused + "all its ports have a cable; remove one, or give it more ports";
+        case DeviceKind::Router:
+            return refused + "all its interfaces have a cable; remove one, or give it more "
+                             "interfaces";
+    }
+    return refused + "all its interfaces have a cable";
+}
+
 namespace {
 
 // The first byte of every address we make: unicast (I/G bit 0x01 clear) and
@@ -84,8 +98,8 @@ Result<DeviceConfig*> find_router(Document& doc, DeviceId id) {
         return Error{"cannot change the routes of " + describe_device(id) + ": it does not exist"};
     }
     if (device->kind != DeviceKind::Router) {
-        const std::string message =
-            "cannot change the routes of \"" + device->name + "\": only a router has routes";
+        const std::string message = "cannot change the routes of \"" + device->name +
+                                    "\": only a router has routes; select a router";
         return Error{message};
     }
     return device;
@@ -255,19 +269,24 @@ Result<void> set_interface_count(Document& doc, DeviceId device, std::uint32_t c
         return Error{message};
     }
     if (target->kind == DeviceKind::Host) {
-        const std::string message =
-            "cannot change the interfaces of \"" + target->name + "\": a host has exactly one";
+        const std::string message = "cannot change the interfaces of \"" + target->name +
+                                    "\": a host has exactly one interface";
         return Error{message};
     }
     const bool is_switch = target->kind == DeviceKind::Switch;
     const std::uint32_t min = is_switch ? SwitchMinPortCount : RouterMinInterfaceCount;
     const std::uint32_t max = is_switch ? SwitchMaxPortCount : RouterMaxInterfaceCount;
-    const std::string what = is_switch ? " ports" : " interfaces";
+    std::string what = is_switch ? " port" : " interface";
+    if (count != 1) {
+        what += 's';
+    }
     const std::string refused =
         "cannot give \"" + target->name + "\" " + std::to_string(count) + what + ": ";
     if (count < min || count > max) {
         const std::string message = refused + (is_switch ? "a switch" : "a router") + " has from " +
-                                    std::to_string(min) + " to " + std::to_string(max);
+                                    std::to_string(min) + " to " + std::to_string(max) +
+                                    (is_switch ? " ports" : " interfaces") +
+                                    "; type a number in that range";
         return Error{message};
     }
     const auto current = static_cast<std::uint32_t>(target->interfaces.size());
@@ -276,7 +295,8 @@ Result<void> set_interface_count(Document& doc, DeviceId device, std::uint32_t c
     for (std::uint32_t index = count; index < current; ++index) {
         if (link_at(doc, device, index) != nullptr) {
             const std::string message =
-                refused + target->interfaces[index].name + " has a cable: remove it first";
+                refused + target->interfaces[index].name +
+                " has a cable: remove the cable first, or choose a larger count";
             return Error{message};
         }
     }
@@ -304,14 +324,14 @@ Result<void> rename_device(Document& doc, DeviceId device, std::string name) {
         return Error{"cannot rename " + describe_device(device) + ": it does not exist"};
     }
     if (name.empty()) {
-        return Error{"cannot rename " + describe_device(device) + ": the name is empty"};
+        return Error{"cannot rename \"" + target->name + "\": the name is empty; type a name"};
     }
     if (name == target->name) {
         return ok();
     }
     if (name_taken(doc, name)) {
-        std::string message = "cannot rename " + describe_device(device) + " to \"" + name;
-        message += "\": another device has this name";
+        std::string message = "cannot rename \"" + target->name + "\" to \"" + name;
+        message += "\": another device has this name; choose a different one";
         return Error{std::move(message)};
     }
     target->name = std::move(name);
@@ -339,15 +359,17 @@ Result<LinkId> connect(Document& doc, DeviceId a, DeviceId b) {
         return Error{"cannot connect " + describe_device(b) + ": it does not exist"};
     }
     if (a == b) {
-        return Error{"cannot connect \"" + device_a->name + "\" to itself"};
+        const std::string message = "cannot connect \"" + device_a->name +
+                                    "\" to itself; click a different device for the other end";
+        return Error{message};
     }
     const std::optional<std::uint32_t> interface_a = first_free_interface(doc, *device_a);
     if (!interface_a) {
-        return Error{"cannot connect \"" + device_a->name + "\": all its interfaces are in use"};
+        return Error{no_free_interface_message(*device_a)};
     }
     const std::optional<std::uint32_t> interface_b = first_free_interface(doc, *device_b);
     if (!interface_b) {
-        return Error{"cannot connect \"" + device_b->name + "\": all its interfaces are in use"};
+        return Error{no_free_interface_message(*device_b)};
     }
     return add_link(doc, {a, *interface_a}, {b, *interface_b});
 }
@@ -362,7 +384,9 @@ Result<LinkId> connect(Document& doc, LinkEndpoint a, LinkEndpoint b) {
         return Error{"cannot connect " + describe_device(b.device) + ": it does not exist"};
     }
     if (a.device == b.device) {
-        return Error{"cannot connect \"" + device_a->name + "\" to itself"};
+        const std::string message = "cannot connect \"" + device_a->name +
+                                    "\" to itself; click a different device for the other end";
+        return Error{message};
     }
     if (std::optional<std::string> problem = end_problem(doc, *device_a, a.interface_index)) {
         return Error{"cannot connect: " + *problem};

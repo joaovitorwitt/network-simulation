@@ -18,19 +18,32 @@ namespace {
 
 constexpr MacAddress ZeroMac{};
 
-// "device 3 "pc1"": how messages name a device.
+// "pc1" (with the quotes): how messages name a device. The id is not shown:
+// the editor shows names, and a student cannot see an id.
 std::string describe_device(const DeviceConfig& device) {
-    return "device " + std::to_string(device.id.value) + " \"" + device.name + "\"";
+    return "\"" + device.name + "\"";
 }
 
-std::string describe_link(const LinkConfig& link) {
-    return "link " + std::to_string(link.id.value);
+// The first device with this id, or nullptr.
+const DeviceConfig* device_with_id(const NetworkConfig& config, DeviceId id) {
+    const auto found = std::ranges::find(config.devices, id, &DeviceConfig::id);
+    return found == config.devices.end() ? nullptr : &*found;
 }
 
-// "device 3 "pc1" interface 0 "eth0"".
+// 'the cable between "pc1" and "sw1"', or "link 4" when an end names a device
+// that does not exist (only a hand-edited file can).
+std::string describe_link(const NetworkConfig& config, const LinkConfig& link) {
+    const DeviceConfig* a = device_with_id(config, link.a.device);
+    const DeviceConfig* b = device_with_id(config, link.b.device);
+    if (a == nullptr || b == nullptr) {
+        return "link " + std::to_string(link.id.value);
+    }
+    return "the cable between " + describe_device(*a) + " and " + describe_device(*b);
+}
+
+// '"pc1" eth0': a device and the name of one of its interfaces.
 std::string describe_interface(const DeviceConfig& device, std::size_t index) {
-    return describe_device(device) + " interface " + std::to_string(index) + " \"" +
-           device.interfaces[index].name + "\"";
+    return describe_device(device) + " " + device.interfaces[index].name;
 }
 
 void add_device_problem(std::vector<Problem>& problems, ProblemKind kind, Severity severity,
@@ -72,33 +85,41 @@ Ipv4AddressFault fault(ProblemKind kind, const char* text) {
 
 std::optional<Ipv4AddressFault> ipv4_address_fault(const Ipv4Prefix& prefix) {
     if (prefix.length > Ipv4MaxPrefixLength) {
-        return fault(ProblemKind::Ipv4PrefixTooLong, "the prefix length is more than 32");
+        return fault(ProblemKind::Ipv4PrefixTooLong,
+                     "the prefix length is more than 32; use a length from 0 to 32, such as /24");
     }
     const std::uint32_t octet = first_octet(prefix.address);
     if (prefix.address == Ipv4Address{}) {
-        return fault(ProblemKind::Ipv4ZeroAddress, "0.0.0.0 cannot be assigned");
+        return fault(ProblemKind::Ipv4ZeroAddress,
+                     "0.0.0.0 means \"this host\" and cannot be assigned; type an address such as "
+                     "192.0.2.10/24");
     }
     if (octet == 127U) {
         return fault(ProblemKind::Ipv4LoopbackAddress,
-                     "the address is in the loopback block 127.0.0.0/8");
+                     "the address is in the loopback block 127.0.0.0/8, which never leaves a host; "
+                     "type an address such as 192.0.2.10/24");
     }
     if (octet >= 224U && octet <= 239U) {
         return fault(ProblemKind::Ipv4MulticastAddress,
-                     "the address is a multicast address (224.0.0.0/4)");
+                     "the address is a multicast address (224.0.0.0/4), which names a group, not "
+                     "one interface; type an address such as 192.0.2.10/24");
     }
     if (octet >= 240U) {
         return fault(ProblemKind::Ipv4ReservedAddress,
-                     "the address is in the reserved block 240.0.0.0/4");
+                     "the address is in the reserved block 240.0.0.0/4; type an address such as "
+                     "192.0.2.10/24");
     }
     // A /31 or /32 has no network and broadcast addresses (RFC 3021).
     if (prefix.length <= 30U) {
         if (prefix.address == network_address(prefix)) {
             return fault(ProblemKind::Ipv4NetworkAddress,
-                         "the address is the subnet's network address");
+                         "the address is the subnet's network address (its first one); use another "
+                         "address of the subnet");
         }
         if (prefix.address == broadcast_address(prefix)) {
             return fault(ProblemKind::Ipv4BroadcastAddress,
-                         "the address is the subnet's broadcast address");
+                         "the address is the subnet's broadcast address (its last one); use "
+                         "another address of the subnet");
         }
     }
     return std::nullopt;
@@ -117,8 +138,8 @@ void check_ipv4_address(const DeviceConfig& device, const Ipv4Prefix& prefix,
     // Only the address counts: 192.0.2.1/24 and 192.0.2.1/25 clash too. Both
     // would answer ARP for it, and which answer wins depends on timing.
     if (const auto [it, inserted] = first_with_ipv4.emplace(prefix.address, where); !inserted) {
-        std::string message =
-            where + ": " + it->second + " has the same IPv4 address " + to_string(prefix.address);
+        std::string message = where + ": " + it->second + " has the same IPv4 address " +
+                              to_string(prefix.address) + "; give each interface its own address";
         add_device_problem(problems, ProblemKind::DuplicateIpv4Address, Severity::Warning,
                            device.id, std::move(message));
     }
@@ -140,7 +161,9 @@ void check_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
         }
     }
     std::string message = describe_device(device) + ": the default gateway " + to_string(gateway) +
-                          " is not on the subnet of any of its interfaces";
+                          " is not on the subnet of any of its interfaces; a gateway must be a "
+                          "neighbor, so use an address "
+                          "of the host's own subnet, or change the host's address";
     add_device_problem(problems, ProblemKind::GatewayOutsideSubnet, Severity::Warning, device.id,
                        std::move(message));
 }
@@ -149,8 +172,10 @@ void check_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
 // address of its own to send from, so it has no gateway either.
 void check_switch_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
     if (device.default_gateway.has_value()) {
-        add_device_problem(problems, ProblemKind::SwitchDefaultGateway, Severity::Error, device.id,
-                           describe_device(device) + ": a switch has no default gateway");
+        add_device_problem(
+            problems, ProblemKind::SwitchDefaultGateway, Severity::Error, device.id,
+            describe_device(device) +
+                ": a switch has no default gateway; clear it (a switch works below IP)");
     }
 }
 
@@ -158,9 +183,10 @@ void check_switch_gateway(const DeviceConfig& device, std::vector<Problem>& prob
 // routes with static routes, never with a default gateway.
 void check_router_gateway(const DeviceConfig& device, std::vector<Problem>& problems) {
     if (device.default_gateway.has_value()) {
-        add_device_problem(problems, ProblemKind::RouterDefaultGateway, Severity::Error, device.id,
-                           describe_device(device) +
-                               ": a router has no default gateway; give it a route to 0.0.0.0/0");
+        add_device_problem(
+            problems, ProblemKind::RouterDefaultGateway, Severity::Error, device.id,
+            describe_device(device) +
+                ": a router has no default gateway; clear it and add a route to 0.0.0.0/0 instead");
     }
 }
 
@@ -193,11 +219,14 @@ void check_router_subnets(const DeviceConfig& device, std::vector<Problem>& prob
             if (earlier == nullptr || !subnets_overlap(*earlier, *later)) {
                 continue;
             }
-            std::string message =
-                describe_interface(device, j) + ": " + to_string(*later) + " overlaps " +
-                describe_interface(device, i) + " " + to_string(*earlier) +
-                ": Linux accepts it, but then a packet for an address in both subnets could leave "
-                "by either interface, and the routing table cannot say which one is meant";
+            std::string message = describe_interface(device, j) + ": " + to_string(*later) +
+                                  " overlaps " + describe_interface(device, i) + " " +
+                                  to_string(*earlier) +
+                                  ": a packet for an address in both subnets could leave by either "
+                                  "interface, and the "
+                                  "routing table cannot say which one is meant; give the two "
+                                  "interfaces subnets that do "
+                                  "not overlap, such as 192.0.2.0/24 and 198.51.100.0/24";
             add_device_problem(problems, ProblemKind::OverlappingRouterSubnets, Severity::Error,
                                device.id, std::move(message));
             break;
@@ -216,11 +245,14 @@ const char* next_hop_fault(const DeviceConfig& device, Ipv4Address next_hop) {
             continue;
         }
         if (ipv4->address == next_hop) {
-            return "is one of the router's own addresses";
+            return "is one of the router's own addresses; use the address of the neighbor router";
         }
         connected = connected || contains(*ipv4, next_hop);
     }
-    return connected ? nullptr : "is not on the subnet of any of its interfaces";
+    return connected ? nullptr
+                     : "is not on the subnet of any of its interfaces; the next hop must be a "
+                       "neighbor, so give an "
+                       "interface an address in its subnet, or change the next hop";
 }
 
 // "device 3 "r" route 0 (198.51.100.0/24 via 192.0.2.1)".
@@ -235,9 +267,10 @@ void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
         return;
     }
     if (device.kind != DeviceKind::Router) {
-        const char* why = device.kind == DeviceKind::Switch
-                              ? ": a switch has no static routes"
-                              : ": a host has no static routes; give it a default gateway";
+        const char* why =
+            device.kind == DeviceKind::Switch
+                ? ": a switch has no static routes; remove them"
+                : ": a host has no static routes; remove them and use a default gateway";
         add_device_problem(problems, ProblemKind::RoutesNotOnRouter, Severity::Error, device.id,
                            describe_device(device) + why);
         return;
@@ -248,15 +281,18 @@ void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
         const RouteConfig& route = device.routes[k];
         const std::string where = describe_route(device, k);
         if (route.destination.length > Ipv4MaxPrefixLength) {
-            add_device_problem(problems, ProblemKind::Ipv4PrefixTooLong, Severity::Error, device.id,
-                               where + ": the prefix length is more than 32");
+            add_device_problem(
+                problems, ProblemKind::Ipv4PrefixTooLong, Severity::Error, device.id,
+                where +
+                    ": the prefix length is more than 32; use a length from 0 to 32, such as /24");
             continue;
         }
         if (route.destination.address != network_address(route.destination)) {
             // ip route says "Invalid prefix for given prefix length".
             std::string message = where + ": the destination has host bits set; the subnet is " +
                                   to_string(network_address(route.destination)) + "/" +
-                                  std::to_string(unsigned{route.destination.length});
+                                  std::to_string(unsigned{route.destination.length}) +
+                                  "; type that instead";
             add_device_problem(problems, ProblemKind::RoutePrefixHostBits, Severity::Error,
                                device.id, std::move(message));
             continue;
@@ -264,7 +300,8 @@ void check_routes(const DeviceConfig& device, std::vector<Problem>& problems) {
         const std::pair key{route.destination.address, route.destination.length};
         if (const auto [it, inserted] = first_with_prefix.emplace(key, k); !inserted) {
             std::string message = where + ": route " + std::to_string(it->second) +
-                                  " already has the destination " + to_string(route.destination);
+                                  " already has the destination " + to_string(route.destination) +
+                                  "; remove one of the two or change its destination";
             add_device_problem(problems, ProblemKind::DuplicateRoutePrefix, Severity::Error,
                                device.id, std::move(message));
             continue;
@@ -296,20 +333,24 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
 
         // emplace does nothing when the key is already there, and says so.
         if (!index.position.emplace(device.id, i).second) {
-            std::string message = describe_device(device) + ": another device already has id " +
-                                  std::to_string(device.id.value);
+            std::string message = describe_device(device) + ": another device already has the id " +
+                                  std::to_string(device.id.value) +
+                                  "; give each device its own id in the file";
             add_device_problem(problems, ProblemKind::DuplicateDeviceId, Severity::Error, device.id,
                                std::move(message));
         }
 
         if (device.name.empty()) {
-            std::string message = describe_device(device) + ": the name is empty";
+            std::string message = "a device (id " + std::to_string(device.id.value) +
+                                  ") has no name: select it and type a name";
             add_device_problem(problems, ProblemKind::EmptyDeviceName, Severity::Error, device.id,
                                std::move(message));
         } else if (const auto [it, inserted] = first_with_name.emplace(device.name, device.id);
                    !inserted) {
-            std::string message = describe_device(device) + ": device " +
-                                  std::to_string(it->second.value) + " has the same name";
+            std::string message = describe_device(device) + ": another device (id " +
+                                  std::to_string(it->second.value) +
+                                  ") has the same name; rename one of them so that they can be "
+                                  "told apart";
             add_device_problem(problems, ProblemKind::RepeatedDeviceName, Severity::Warning,
                                device.id, std::move(message));
         }
@@ -320,21 +361,28 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
             const MacAddress& mac = device.interfaces[j].mac;
             const std::string where = describe_interface(device, j);
             if (mac == ZeroMac) {
-                add_device_problem(problems, ProblemKind::ZeroMacAddress, Severity::Error,
-                                   device.id, where + ": the MAC address is all zeros");
+                add_device_problem(
+                    problems, ProblemKind::ZeroMacAddress, Severity::Error, device.id,
+                    where + ": the MAC address is all zeros; give it a unique address such as "
+                            "02:00:00:00:00:01");
             } else if (is_multicast(mac)) {
-                add_device_problem(problems, ProblemKind::MulticastMacAddress, Severity::Error,
-                                   device.id,
-                                   where + ": the MAC address is a multicast (group) address");
+                add_device_problem(
+                    problems, ProblemKind::MulticastMacAddress, Severity::Error, device.id,
+                    where + ": the MAC address is a multicast (group) address; the lowest bit "
+                            "of its first byte must be 0, as in 02:00:00:00:00:01");
             } else if (const auto [it, inserted] = first_with_mac.emplace(mac, where); !inserted) {
-                std::string message = where + ": " + it->second + " has the same MAC address";
+                std::string message = where + ": " + it->second +
+                                      " has the same MAC address; change one of them, or switches "
+                                      "and ARP will confuse the two";
                 add_device_problem(problems, ProblemKind::DuplicateMacAddress, Severity::Error,
                                    device.id, std::move(message));
             }
             if (const std::optional<Ipv4Prefix>& ipv4 = device.interfaces[j].ipv4) {
                 if (device.kind == DeviceKind::Switch) {
-                    add_device_problem(problems, ProblemKind::SwitchIpv4Address, Severity::Error,
-                                       device.id, where + ": a switch port has no IPv4 address");
+                    add_device_problem(
+                        problems, ProblemKind::SwitchIpv4Address, Severity::Error, device.id,
+                        where + ": a switch port has no IPv4 address; clear it (a switch "
+                                "works below IP)");
                 } else {
                     check_ipv4_address(device, *ipv4, where, first_with_ipv4, problems);
                 }
@@ -342,7 +390,7 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
                 add_device_problem(problems, ProblemKind::RouterInterfaceWithoutIpv4,
                                    Severity::Warning, device.id,
                                    where + ": a router interface without an IPv4 address cannot "
-                                           "route");
+                                           "route; select the router and type an address for it");
             }
         }
         switch (device.kind) {
@@ -364,12 +412,14 @@ void check_devices(const NetworkConfig& config, DeviceIndex& index,
 // Checks one end of a link. Returns the device the end is on when the end is
 // valid, or nullptr after reporting why it is not.
 const DeviceConfig* check_endpoint(const NetworkConfig& config, const DeviceIndex& index,
-                                   const LinkConfig& link, const LinkEndpoint& end,
-                                   const char* end_name, std::vector<Problem>& problems) {
-    const std::string where = describe_link(link) + " end " + end_name;
+                                   const LinkConfig& link, const std::string& link_name,
+                                   const LinkEndpoint& end, const char* end_name,
+                                   std::vector<Problem>& problems) {
+    const std::string where = link_name + ", end " + end_name;
     const auto found = index.position.find(end.device);
     if (found == index.position.end()) {
-        std::string message = where + ": there is no device " + std::to_string(end.device.value);
+        std::string message = where + ": there is no device " + std::to_string(end.device.value) +
+                              "; connect the cable to a device that exists";
         add_link_problem(problems, ProblemKind::MissingDevice, link.id, std::move(message));
         return nullptr;
     }
@@ -377,7 +427,8 @@ const DeviceConfig* check_endpoint(const NetworkConfig& config, const DeviceInde
     if (end.interface_index >= device.interfaces.size()) {
         std::string message = where + ": " + describe_device(device) + " has no interface " +
                               std::to_string(end.interface_index) + " (it has " +
-                              std::to_string(device.interfaces.size()) + ")";
+                              std::to_string(device.interfaces.size()) +
+                              "); connect the cable to one of them";
         add_link_problem(problems, ProblemKind::MissingInterface, link.id, std::move(message));
         return nullptr;
     }
@@ -389,14 +440,15 @@ using InterfaceUse = std::map<std::pair<DeviceId, std::uint32_t>, LinkId>;
 
 // Records that the link uses the interface at this end, or reports that an
 // earlier link already does.
-void claim_interface(const LinkConfig& link, const LinkEndpoint& end, const DeviceConfig& device,
-                     InterfaceUse& link_on_interface, std::vector<Problem>& problems) {
-    const auto [it, inserted] =
-        link_on_interface.emplace(std::pair{end.device, end.interface_index}, link.id);
+void claim_interface(const LinkConfig& link, const std::string& link_name, const LinkEndpoint& end,
+                     const DeviceConfig& device, InterfaceUse& link_on_interface,
+                     std::vector<Problem>& problems) {
+    const bool inserted =
+        link_on_interface.emplace(std::pair{end.device, end.interface_index}, link.id).second;
     if (!inserted) {
-        std::string message = describe_link(link) + ": " +
-                              describe_interface(device, end.interface_index) +
-                              " is already used by link " + std::to_string(it->second.value);
+        std::string message = link_name + ": " + describe_interface(device, end.interface_index) +
+                              " is already used by another cable; an interface takes one cable, so "
+                              "remove one of the two";
         add_link_problem(problems, ProblemKind::InterfaceAlreadyLinked, link.id,
                          std::move(message));
     }
@@ -422,28 +474,32 @@ std::vector<SoundLink> check_links(const NetworkConfig& config, const DeviceInde
     for (std::size_t i = 0; i < config.links.size(); ++i) {
         const LinkConfig& link = config.links[i];
         const std::size_t problems_before = problems.size();
+        const std::string link_name = describe_link(config, link);
 
         if (!first_with_id.emplace(link.id, i).second) {
-            std::string message = describe_link(link) + ": another link already has id " +
-                                  std::to_string(link.id.value);
+            std::string message = link_name + ": another link already has the id " +
+                                  std::to_string(link.id.value) +
+                                  "; give each link its own id in the file";
             add_link_problem(problems, ProblemKind::DuplicateLinkId, link.id, std::move(message));
         }
 
-        const DeviceConfig* device_a = check_endpoint(config, index, link, link.a, "a", problems);
-        const DeviceConfig* device_b = check_endpoint(config, index, link, link.b, "b", problems);
+        const DeviceConfig* device_a =
+            check_endpoint(config, index, link, link_name, link.a, "a", problems);
+        const DeviceConfig* device_b =
+            check_endpoint(config, index, link, link_name, link.b, "b", problems);
         if (device_a == nullptr || device_b == nullptr) {
             continue; // the use of interfaces only makes sense for valid ends
         }
 
         if (link.a.device == link.b.device) {
-            std::string message =
-                describe_link(link) + ": both ends are on " + describe_device(*device_a);
+            std::string message = link_name + ": both ends are on " + describe_device(*device_a) +
+                                  "; connect the cable to two different devices";
             add_link_problem(problems, ProblemKind::LinkToSameDevice, link.id, std::move(message));
             continue; // this link cannot exist, so it does not take the interfaces
         }
 
-        claim_interface(link, link.a, *device_a, link_on_interface, problems);
-        claim_interface(link, link.b, *device_b, link_on_interface, problems);
+        claim_interface(link, link_name, link.a, *device_a, link_on_interface, problems);
+        claim_interface(link, link_name, link.b, *device_b, link_on_interface, problems);
         if (problems.size() == problems_before) {
             SoundLink good;
             good.id = link.id;
@@ -610,7 +666,7 @@ void check_switch_loops(const NetworkConfig& config, std::span<const SoundLink> 
         problem.link = link.id;
         problem.message = name_list(config, loop) +
                           " form a loop: without STP, a broadcast frame will circle forever "
-                          "(broadcast storm)";
+                          "(broadcast storm); remove one of the cables of the loop";
         problems.push_back(std::move(problem));
     }
 }
@@ -662,7 +718,8 @@ void check_interface_subnet(const NetworkConfig& config, const Domains& domains,
                 add_device_problem(
                     problems, ProblemKind::SubnetMismatch, Severity::Warning, device.id,
                     both + " are on one network but on different subnets: some "
-                           "packets between them will go to the gateway, or nowhere");
+                           "packets between them will go to the gateway, or nowhere; give them "
+                           "addresses of one subnet");
             }
             // Two interfaces of one router are already an error.
             const bool same_router = d == at.device && device.kind == DeviceKind::Router;
@@ -671,7 +728,8 @@ void check_interface_subnet(const NetworkConfig& config, const Domains& domains,
                 add_device_problem(problems, ProblemKind::OverlappingSubnets, Severity::Warning,
                                    device.id,
                                    both + " overlap but are on different networks: packets for "
-                                          "one cannot reach the other");
+                                          "one cannot reach the other; give each network its own "
+                                          "subnet");
             }
         }
     }
@@ -719,14 +777,15 @@ void check_neighbor(const NetworkConfig& config, const Neighbor& neighbor, Devic
     }
     if (!neighbor.not_router.has_value()) {
         add_device_problem(problems, not_found, Severity::Warning, device,
-                           what + ": nothing on that network has this address");
+                           what + ": nothing on that network has this address; give a router that "
+                                  "address, or change it to the address of one");
         return;
     }
     const InterfaceAt& owner = *neighbor.not_router;
     add_device_problem(problems, not_router, Severity::Warning, device,
                        what + ": the address belongs to " +
                            describe_interface(config.devices[owner.device], owner.index) +
-                           ", and a host does not forward packets");
+                           ", and a host does not forward packets; use the address of a router");
 }
 
 // Whether check_routes() found nothing wrong with route k.

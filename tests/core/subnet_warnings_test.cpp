@@ -208,8 +208,7 @@ TEST_CASE("the version 1 scenario has no warnings, with or without a host's gate
 TEST_CASE("two interfaces of one network on different subnets are warned about") {
     require_warning(two_hosts(host(1, "a", IpA), host(2, "b", IpB, 16)),
                     ProblemKind::SubnetMismatch, 2,
-                    "device 2 \"b\" interface 0 \"eth0\": 192.0.2.2/16 and device 1 \"a\" "
-                    "interface 0 \"eth0\" 192.0.2.1/24 are on one network");
+                    R"("b" eth0: 192.0.2.2/16 and "a" eth0 192.0.2.1/24 are on one network)");
     require_warning(two_hosts(host(1, "a", IpA), host(2, "c", IpC)), ProblemKind::SubnetMismatch, 2,
                     "different subnets");
 }
@@ -239,7 +238,7 @@ TEST_CASE("a gateway no interface of the network has is warned about") {
     NetworkConfig config = scenario();
     config.devices[0].default_gateway = Nobody;
     require_warning(config, ProblemKind::GatewayNotFound, 1,
-                    "device 1 \"a\": the default gateway 192.0.2.99: nothing on that network has "
+                    "\"a\": the default gateway 192.0.2.99: nothing on that network has "
                     "this address");
 }
 
@@ -247,7 +246,7 @@ TEST_CASE("a gateway that is a host is warned about") {
     NetworkConfig config = scenario();
     config.devices[0].default_gateway = IpB;
     require_warning(config, ProblemKind::GatewayNotRouter, 1,
-                    R"(belongs to device 2 "b" interface 0 "eth0", and a host does not forward)");
+                    R"(belongs to "b" eth0, and a host does not forward)");
 }
 
 TEST_CASE("a next hop no interface of the network has is warned about") {
@@ -255,12 +254,12 @@ TEST_CASE("a next hop no interface of the network has is warned about") {
     config.devices[3].routes.push_back(
         RouteConfig{Ipv4Prefix{make_ipv4_address(203, 0, 113, 0), 24}, Nobody});
     require_warning(config, ProblemKind::NextHopNotFound, 4,
-                    "device 4 \"r\" route 0 (203.0.113.0/24 via 192.0.2.99): nothing");
+                    "\"r\" route 0 (203.0.113.0/24 via 192.0.2.99): nothing");
 }
 
 TEST_CASE("a next hop that is a host is warned about") {
     NetworkConfig config = scenario();
     config.devices[3].routes.push_back(
         RouteConfig{Ipv4Prefix{make_ipv4_address(203, 0, 113, 0), 24}, IpA});
-    require_warning(config, ProblemKind::NextHopNotRouter, 4, "belongs to device 1 \"a\"");
+    require_warning(config, ProblemKind::NextHopNotRouter, 4, "belongs to \"a\" eth0");
 }

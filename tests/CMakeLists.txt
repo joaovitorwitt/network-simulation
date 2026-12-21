@@ -39,6 +39,7 @@ add_executable(netsim_tests
     core/pcap_test.cpp
     core/ping_test.cpp
     core/ping_text_test.cpp
+    core/problem_messages_test.cpp
     core/result_test.cpp
     core/router_test.cpp
     core/sim_time_test.cpp

@@ -135,7 +135,7 @@ TEST_CASE("An interface used by two links is an error on the later link", "[netw
     config.links.push_back(cable(2, 3, 1)); // pc1's eth0 is already on link 1
     const std::vector<Problem> problems = validate(config);
     require_one_link_problem(problems, ProblemKind::InterfaceAlreadyLinked, 2);
-    CHECK(problems[0].message.find("link 1") != std::string::npos);
+    CHECK(problems[0].message.find("another cable") != std::string::npos);
 }
 
 TEST_CASE("A link with both ends on one device is an error", "[network_config]") {
@@ -451,7 +451,7 @@ std::vector<Problem> loops_of(const NetworkConfig& config) {
 
 std::string storm_message(const std::string& names) {
     return names + " form a loop: without STP, a broadcast frame will circle forever "
-                   "(broadcast storm)";
+                   "(broadcast storm); remove one of the cables of the loop";
 }
 
 } // namespace

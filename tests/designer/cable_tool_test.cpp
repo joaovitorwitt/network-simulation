@@ -125,12 +125,14 @@ TEST_CASE("a cable cannot use a full device or end where it started", "[designer
 
     const CableOutcome full = designer::click_device(doc, draft, pc1);
     CHECK(full.step == CableStep::Failed);
-    CHECK(full.error == "cannot connect \"PC-1\": all its interfaces are in use");
+    CHECK(
+        full.error ==
+        "cannot connect \"PC-1\": its only interface already has a cable; remove the cable first");
 
     REQUIRE(designer::click_device(doc, draft, pc3).step == CableStep::Waiting);
     const CableOutcome itself = designer::click_device(doc, draft, pc3);
     CHECK(itself.step == CableStep::Failed);
-    CHECK(itself.error == "cannot connect \"PC-3\" to itself");
+    CHECK(itself.error == "cannot connect \"PC-3\" to itself; click a different device");
     CHECK(!designer::is_drafting(draft));
 }
 

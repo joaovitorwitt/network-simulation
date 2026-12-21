@@ -243,7 +243,8 @@ void report_cable(const design::Document& doc, CanvasState& state, const CableOu
             return;
         }
         case CableStep::Failed:
-            // For example: "cannot connect "PC-1": all its interfaces are in use".
+            // For example: "cannot connect "PC-1": its only interface already has a cable; remove
+            // the cable first".
             set_error(status, outcome.error);
             return;
     }
