@@ -12,6 +12,25 @@ graphics), the **engine** the graphical tool will be built on (SDL3, OpenGL 3.3,
 ImGui, yyjson, stb), a small command-line app, the first window of the design tool and the
 test suites. See [docs/](docs/README.md) for how the project is organized and why.
 
+## Download
+
+Ready-made builds are attached to each [release](https://github.com/joaovitorwitt/network-simulation/releases):
+`netsim-<version>-windows-x64.zip` and `netsim-<version>-linux-x64.tar.gz`. Unpack the whole
+archive and start `netsim-designer` (`netsim-designer.exe` on Windows) from any folder; keep
+the `assets/` folder next to it. Versions below 1.0.0 are marked as pre-releases.
+
+- **Windows:** the program is not signed, so Windows shows a warning the first time. On
+  "Windows protected your PC" (SmartScreen) click **More info**, then **Run anyway**. If
+  Smart App Control is on (the default on a fresh Windows 11), it blocks unsigned programs
+  with no such button: turn it off in Windows Security > App & browser control, or use the
+  Linux build through WSL2.
+- **Linux:** built on Ubuntu 24.04 (x86-64); needs a desktop with OpenGL 3.3 and a few system
+  libraries, listed in the archive's `README.txt`.
+
+To build the archive for your platform yourself, from the repository root (Developer
+PowerShell for VS on Windows): `cmake -P tools/package-release.cmake`. It prints the archive's
+path (under `build/release/package/`). Publishing a release is pushing a tag such as `v0.1.0`.
+
 ## Requirements
 
 | Tool | Version | Notes |
@@ -106,7 +125,7 @@ tests/          Catch2 tests (netsim_tests, design_tests, cli_tests, ...), CLI a
 third_party/    vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
 assets/         files shipped next to the executables (fonts)
 cmake/          CMake helpers: warnings, sanitizers, dependencies, assets
-tools/          scripts run by CTest and CI (notices, tshark and CLI checks), Linux captures, designer recordings
+tools/          scripts run by CTest and CI (notices, tshark and CLI checks, release archives), Linux captures, designer recordings
 docs/           project documentation and architecture decision records
 ```
 
