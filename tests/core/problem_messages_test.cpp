@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -146,7 +147,7 @@ void check(const NetworkConfig& config, ProblemKind kind, const std::string& exp
     CHECK(actual == expected);
 }
 
-std::string host_address() {
+std::string_view host_address() {
     return "type an address such as 192.0.2.10/24";
 }
 
@@ -204,27 +205,27 @@ TEST_CASE("the problems of addresses say what to type", "[network_config][messag
         address = Ipv4Prefix{Ipv4Address{}, 24};
         check(config, ProblemKind::Ipv4ZeroAddress,
               R"("a" eth0: 0.0.0.0/24: 0.0.0.0 means "this host" and cannot be assigned; )" +
-                  host_address());
+                  std::string{host_address()});
     }
     SECTION("loopback") {
         address = Ipv4Prefix{make_ipv4_address(127, 0, 0, 1), 8};
         check(config, ProblemKind::Ipv4LoopbackAddress,
               "\"a\" eth0: 127.0.0.1/8: the address is in the loopback block 127.0.0.0/8, which "
               "never leaves a host; " +
-                  host_address());
+                  std::string{host_address()});
     }
     SECTION("multicast") {
         address = Ipv4Prefix{make_ipv4_address(224, 0, 0, 5), 24};
         check(config, ProblemKind::Ipv4MulticastAddress,
               "\"a\" eth0: 224.0.0.5/24: the address is a multicast address (224.0.0.0/4), which "
               "names a group, not one interface; " +
-                  host_address());
+                  std::string{host_address()});
     }
     SECTION("reserved") {
         address = Ipv4Prefix{make_ipv4_address(240, 0, 0, 1), 24};
         check(config, ProblemKind::Ipv4ReservedAddress,
               "\"a\" eth0: 240.0.0.1/24: the address is in the reserved block 240.0.0.0/4; " +
-                  host_address());
+                  std::string{host_address()});
     }
     SECTION("the network address") {
         address = Ipv4Prefix{make_ipv4_address(192, 0, 2, 0), 24};
