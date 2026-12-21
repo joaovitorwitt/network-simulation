@@ -49,3 +49,4 @@ netsim_set_project_options(netsim_designer)
 # The fonts in assets/, and the licenses of what the program ships with.
 netsim_copy_assets(netsim_designer)
 netsim_copy_notices(netsim_designer)
+netsim_copy_examples(netsim_designer)

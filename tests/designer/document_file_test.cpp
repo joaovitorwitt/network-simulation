@@ -141,6 +141,8 @@ TEST_CASE("the question names the file and the action", "[designer][file]") {
           "Save the changes to lab.json before opening another design?");
     CHECK(designer::unsaved_question(file, FileAction::New) ==
           "Save the changes to lab.json before starting a new design?");
+    CHECK(designer::unsaved_question(file, FileAction::OpenExample) ==
+          "Save the changes to lab.json before opening an example?");
 }
 
 TEST_CASE("the extension is added when the name has none", "[designer][file]") {

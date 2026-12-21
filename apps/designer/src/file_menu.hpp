@@ -26,6 +26,8 @@ struct App;
 struct FileMenuState {
     // The action waiting for the question or for a Save As to finish.
     std::optional<FileAction> pending;
+    // The path of the example File > Examples asked for (FileAction::OpenExample).
+    std::string pending_example;
     // Open the "unsaved changes" question this frame.
     bool open_question = false;
     // An operating system dialog is showing: file commands wait for it.

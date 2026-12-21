@@ -5,6 +5,9 @@
 #     to its executable, as <exe folder>/assets/. Code finds the files with
 #     engine::platform::asset_path(). Only changed files are copied.
 #
+#   netsim_copy_examples(<target>)
+#     Copies the repository's examples/ folder next to the executable, as <exe folder>/examples/.
+#
 #   netsim_copy_notices(<target>)
 #     After each build of <target>, copies THIRD_PARTY_NOTICES.txt (the licenses
 #     of the third-party code and fonts we ship) next to its executable, so a
@@ -12,6 +15,7 @@
 
 set(NETSIM_ASSETS_DIR "${CMAKE_CURRENT_LIST_DIR}/../assets")
 set(NETSIM_NOTICES_FILE "${CMAKE_CURRENT_LIST_DIR}/../THIRD_PARTY_NOTICES.txt")
+set(NETSIM_EXAMPLES_DIR "${CMAKE_CURRENT_LIST_DIR}/../examples")
 
 function(netsim_copy_assets target)
     add_custom_command(TARGET ${target} POST_BUILD
@@ -27,6 +31,16 @@ function(netsim_copy_notices target)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${NETSIM_NOTICES_FILE}" "$<TARGET_FILE_DIR:${target}>/THIRD_PARTY_NOTICES.txt"
         COMMENT "Copying third-party notices next to ${target}"
+        VERBATIM
+    )
+endfunction()
+
+# The designs of File > Examples (examples/), next to the editor's executable.
+function(netsim_copy_examples target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+                "${NETSIM_EXAMPLES_DIR}" "$<TARGET_FILE_DIR:${target}>/examples"
+        COMMENT "Copying the example designs next to ${target}"
         VERBATIM
     )
 endfunction()

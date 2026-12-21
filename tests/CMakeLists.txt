@@ -336,6 +336,7 @@ if(TARGET designer_logic)
         designer/canvas_view_test.cpp
         designer/document_file_test.cpp
         designer/edit_history_test.cpp
+        designer/example_designs_test.cpp
         designer/frame_inspector_test.cpp
         designer/live_tables_test.cpp
         designer/packet_comparison_test.cpp
@@ -343,7 +344,11 @@ if(TARGET designer_logic)
         designer/queues_test.cpp
         designer/run_session_test.cpp
     )
-    target_link_libraries(designer_tests PRIVATE designer_logic Catch2::Catch2WithMain)
+    target_link_libraries(designer_tests PRIVATE designer_logic netsim::design_json
+                                                 Catch2::Catch2WithMain)
+    # The designs in examples/ (File > Examples).
+    target_compile_definitions(designer_tests PRIVATE
+        NETSIM_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
     netsim_set_test_options(designer_tests)
     catch_discover_tests(designer_tests)
 endif()

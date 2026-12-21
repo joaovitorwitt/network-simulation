@@ -120,7 +120,7 @@ design/         netsim_design: the design document and the operations that edit 
 engine/         engine::<module> libraries: core, math, platform, render, debug_ui, data
 apps/cli/       netsim command-line app
 apps/designer/  netsim-designer: the graphical design tool (Dear ImGui, docked panels)
-examples/       example designs, for the CLI and the editor
+examples/       example designs, for the CLI and the editor (File > Examples)
 tests/          Catch2 tests (netsim_tests, design_tests, cli_tests, ...), CLI and smoke tests
 third_party/    vendored third-party code: glad, stb, the Dear ImGui OpenGL backend shim
 assets/         files shipped next to the executables (fonts)
