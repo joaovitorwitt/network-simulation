@@ -36,3 +36,12 @@ TEST_CASE("user_data_directory creates a folder for the application", "[platform
     // Remove the folder the test created (not the shared "netsim" one).
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("file_url turns paths into file URLs", "[platform][paths]") {
+    CHECK(engine::platform::file_url("/home/ana/netsim/docs/guide.md") ==
+          "file:///home/ana/netsim/docs/guide.md");
+    CHECK(engine::platform::file_url("C:\\Users\\Ana Maria\\netsim\\guide.md") ==
+          "file:///C:/Users/Ana%20Maria/netsim/guide.md");
+    CHECK(engine::platform::file_url("/tmp/a#b%c") == "file:///tmp/a%23b%25c");
+    CHECK(engine::platform::file_url("/tmp/caf\xC3\xA9") == "file:///tmp/caf%C3%A9");
+}

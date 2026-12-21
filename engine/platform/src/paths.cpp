@@ -48,4 +48,39 @@ core::Result<std::string> user_data_directory(std::string_view organization,
     return result;
 }
 
+std::string file_url(std::string_view path) {
+    std::string url = "file://";
+    // A Windows path ("C:\dir\file") gets a slash before the drive letter: file:///C:/dir/file.
+    // A Linux path already starts with one: file:///dir/file.
+    if (path.empty() || (path.front() != '/' && path.front() != '\\')) {
+        url += '/';
+    }
+    constexpr std::string_view Hex = "0123456789ABCDEF";
+    for (const char c : path) {
+        const auto byte = static_cast<unsigned char>(c);
+        const bool plain = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+                           (byte >= '0' && byte <= '9') || c == '-' || c == '_' || c == '.' ||
+                           c == '~' || c == '/' || c == ':';
+        if (c == '\\') {
+            url += '/';
+        } else if (plain) {
+            url += c;
+        } else {
+            url += '%';
+            url += Hex[byte >> 4U];
+            url += Hex[byte & 0x0FU];
+        }
+    }
+    return url;
+}
+
+bool open_url(std::string_view url) {
+    const std::string url_c{url};
+    if (!SDL_OpenURL(url_c.c_str())) {
+        core::log_warning("could not open {}: {}", url_c, SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
 } // namespace engine::platform

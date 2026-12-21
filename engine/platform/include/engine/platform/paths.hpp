@@ -36,4 +36,13 @@ namespace engine::platform {
 [[nodiscard]] core::Result<std::string> user_data_directory(std::string_view organization,
                                                             std::string_view application);
 
+// The "file:" URL of a file on this computer, for open_url(). Backslashes become slashes and
+// characters a URL cannot hold (spaces, non-ASCII) are percent-encoded. A pure function: it
+// does not look at the disk.
+[[nodiscard]] std::string file_url(std::string_view path);
+
+// Opens a URL (a web page, or a "file:" URL) in the program the operating system chooses for
+// it, such as the browser. Returns false if that failed. Needs init_platform().
+[[nodiscard]] bool open_url(std::string_view url);
+
 } // namespace engine::platform
