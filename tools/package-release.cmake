@@ -59,6 +59,7 @@ foreach(program netsim-designer netsim)
 endforeach()
 file(COPY "${repo_root}/assets" DESTINATION "${stage}")
 file(COPY "${repo_root}/examples" DESTINATION "${stage}")
+file(COPY "${repo_root}/docs/guide.md" DESTINATION "${stage}/docs")
 file(COPY "${repo_root}/THIRD_PARTY_NOTICES.txt" DESTINATION "${stage}")
 
 # README.txt: the template has @VERSION@ and one platform section.

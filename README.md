@@ -18,6 +18,8 @@ Ready-made builds are attached to each [release](https://github.com/joaovitorwit
 `netsim-<version>-windows-x64.zip` and `netsim-<version>-linux-x64.tar.gz`. Unpack the whole
 archive and start `netsim-designer` (`netsim-designer.exe` on Windows) from any folder; keep
 the `assets/` folder next to it. Versions below 1.0.0 are marked as pre-releases.
+New to the editor? Read the [user guide](docs/guide.md) (also in the archive, and under Help in
+the editor).
 
 - **Windows:** the program is not signed, so Windows shows a warning the first time. On
   "Windows protected your PC" (SmartScreen) click **More info**, then **Run anyway**. If

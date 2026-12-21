@@ -12,6 +12,7 @@ on:
       - .github/workflows/release.yml
       - tools/package-release.cmake
       - tools/release-readme*.txt
+      - docs/guide.md
   workflow_dispatch:
 
 permissions:
@@ -109,4 +110,5 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in v0.*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" archives/* --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --generate-notes $flags
+            --title "$GITHUB_REF_NAME" --generate-notes $flags \
+            --notes "Start with the user guide: docs/guide.md in the archive, or Help > User guide in the editor. https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/guide.md"
