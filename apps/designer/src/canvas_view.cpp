@@ -52,6 +52,45 @@ Shape device_shape(DeviceKind kind) {
     return Shape{.size = {HostWidth, HostHeight}, .round = false};
 }
 
+Figure figure_for(DeviceKind kind) {
+    switch (kind) {
+        case DeviceKind::Host:
+            break;
+        case DeviceKind::Switch:
+            return Figure::Switch;
+        case DeviceKind::Router:
+            return Figure::Router;
+    }
+    return Figure::Computer;
+}
+
+DeviceLayout device_layout(DeviceKind kind, engine::math::Vec2 center) {
+    // Offsets from the center, in world units. A host and a router have the
+    // figure above the name; a switch has it at the left of the name, since the
+    // ports take the bottom of its box.
+    switch (kind) {
+        case DeviceKind::Host:
+            break;
+        case DeviceKind::Switch:
+            return DeviceLayout{
+                .figure_center = center + engine::math::Vec2{-66.0f, -5.0f},
+                .figure_size = {30.0f, 16.0f},
+                .name_center = center + engine::math::Vec2{0.0f, -(SwitchPortRowHeight / 2.0f)},
+            };
+        case DeviceKind::Router:
+            return DeviceLayout{
+                .figure_center = center + engine::math::Vec2{0.0f, -13.0f},
+                .figure_size = {24.0f, 24.0f},
+                .name_center = center + engine::math::Vec2{0.0f, 14.0f},
+            };
+    }
+    return DeviceLayout{
+        .figure_center = center + engine::math::Vec2{0.0f, -12.0f},
+        .figure_size = {28.0f, 22.0f},
+        .name_center = center + engine::math::Vec2{0.0f, 14.0f},
+    };
+}
+
 bool shape_contains(engine::math::Vec2 center, Shape shape, engine::math::Vec2 point) {
     if (shape.round) {
         return engine::math::length(point - center) <= shape.size.x / 2.0f;

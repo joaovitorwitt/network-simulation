@@ -100,6 +100,28 @@ struct Shape {
 // RouterDiameter.
 [[nodiscard]] Shape device_shape(DeviceKind kind);
 
+// The figure drawn inside a device's box (#81): what the device is, at a glance.
+enum class Figure : std::uint8_t {
+    Computer, // a monitor on a stand
+    Switch,   // a flat box with arrows both ways
+    Router,   // a cross of four arrows
+};
+
+// Which figure a device of this kind has.
+[[nodiscard]] Figure figure_for(DeviceKind kind);
+
+// Where the figure and the name go inside a device's box.
+struct DeviceLayout {
+    engine::math::Vec2 figure_center{0.0f, 0.0f};
+    engine::math::Vec2 figure_size{0.0f, 0.0f};
+    engine::math::Vec2 name_center{0.0f, 0.0f};
+};
+
+// The layout of a device of this kind centered on `center`. The figure is
+// inside the box and never over the name or, for a switch, over its row of ports
+// (switch_port_slot): the geometry of the box itself does not change.
+[[nodiscard]] DeviceLayout device_layout(DeviceKind kind, engine::math::Vec2 center);
+
 // True when point is inside the outline centered on center, or on its edge.
 [[nodiscard]] bool shape_contains(engine::math::Vec2 center, Shape shape, engine::math::Vec2 point);
 
