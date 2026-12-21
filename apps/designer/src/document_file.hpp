@@ -70,8 +70,8 @@ void mark_saved(DocumentFile& file, const design::Document& doc, std::string_vie
 
 // --- Unsaved changes ---------------------------------------------------------
 
-// The actions that throw the current document away.
-enum class FileAction : std::uint8_t { New, Open, Exit };
+// The actions that throw the current document away (OpenExample: File > Examples).
+enum class FileAction : std::uint8_t { New, Open, OpenExample, Exit };
 
 enum class UnsavedAnswer : std::uint8_t { Save, Discard, Cancel };
 

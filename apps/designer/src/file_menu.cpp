@@ -2,6 +2,7 @@
 
 #include <engine/core/types.hpp>
 #include <engine/platform/file_dialog.hpp>
+#include <engine/platform/paths.hpp>
 #include <engine/platform/window.hpp>
 #include <netsim/design/document.hpp>
 #include <netsim/network_config.hpp>
@@ -23,6 +24,7 @@
 #include "canvas_view.hpp"
 #include "document_file.hpp"
 #include "edit_history.hpp"
+#include "example_designs.hpp"
 #include "frames_panel.hpp"
 #include "properties.hpp"
 #include "run_panel.hpp"
@@ -86,6 +88,20 @@ void replace_document(App& app, design::Document doc, std::string_view path) {
     app.run_panel = RunPanelState{};
 }
 
+// File > Examples: the design opens as a new, unsaved one, so Save asks for a
+// name and the example's file is never overwritten by accident.
+void open_example(App& app, const std::string& path) {
+    Result<design::Document> loaded = load_design(path);
+    if (!loaded) {
+        // The current document stays as it was.
+        show_error(app, loaded.error().message);
+        return;
+    }
+    replace_document(app, std::move(loaded.value()), "");
+    app.canvas.center_on_design = true;
+    show_status(app, "Opened the example " + file_name(path));
+}
+
 void show_open_dialog(App& app) {
     app.file_menu.dialog_open = true;
     engine::platform::show_open_file_dialog(*app.platform, app.window, DesignFilters, app.file.path,
@@ -109,6 +125,9 @@ void perform(App& app, FileAction action) {
             break;
         case FileAction::Open:
             show_open_dialog(app);
+            break;
+        case FileAction::OpenExample:
+            open_example(app, app.file_menu.pending_example);
             break;
         case FileAction::Exit:
             app.running = false;
@@ -458,6 +477,20 @@ void draw_file_menu_items(App& app) {
     }
     if (ImGui::MenuItem("Open...", "Ctrl+O", false, free && editing)) {
         request(app, FileAction::Open);
+    }
+    if (ImGui::BeginMenu("Examples", free && editing)) {
+        for (const ExampleDesign& example : ExampleDesigns) {
+            const std::string title{example.title};
+            if (ImGui::MenuItem(title.c_str())) {
+                app.file_menu.pending_example = engine::platform::executable_directory() +
+                                                "examples/" + std::string{example.file};
+                request(app, FileAction::OpenExample);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", std::string{example.hint}.c_str());
+            }
+        }
+        ImGui::EndMenu();
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Save", "Ctrl+S", false, free)) {

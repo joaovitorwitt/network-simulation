@@ -97,6 +97,8 @@ std::string_view action_phrase(FileAction action) {
             return "starting a new design";
         case FileAction::Open:
             return "opening another design";
+        case FileAction::OpenExample:
+            return "opening an example";
         case FileAction::Exit:
             return "exiting";
     }
