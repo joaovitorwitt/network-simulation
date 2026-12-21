@@ -1,0 +1,240 @@
+{
+  "format_version": 1,
+  "next_device_id": 6,
+  "next_link_id": 6,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "host",
+      "name": "PC-A",
+      "position": {
+        "x": 0.0,
+        "y": 60.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:01:00",
+          "ipv4": "192.0.2.10/24"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "host",
+      "name": "PC-B",
+      "position": {
+        "x": 560.0,
+        "y": 60.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:02:00",
+          "ipv4": "192.0.2.20/24"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "switch",
+      "name": "SW-1",
+      "position": {
+        "x": 160.0,
+        "y": 60.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:03:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:03:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:03:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:03:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:03:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:03:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:03:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:03:07"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "switch",
+      "name": "SW-2",
+      "position": {
+        "x": 400.0,
+        "y": 60.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:04:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:04:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:04:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:04:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:04:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:04:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:04:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:04:07"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "switch",
+      "name": "SW-3",
+      "position": {
+        "x": 280.0,
+        "y": -60.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:05:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:05:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:05:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:05:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:05:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:05:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:05:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:05:07"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": 1,
+      "a": {
+        "device": 1,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 3,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 2,
+      "a": {
+        "device": 2,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 4,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 3,
+      "a": {
+        "device": 3,
+        "interface": "port2"
+      },
+      "b": {
+        "device": 4,
+        "interface": "port2"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 4,
+      "a": {
+        "device": 4,
+        "interface": "port3"
+      },
+      "b": {
+        "device": 5,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 5,
+      "a": {
+        "device": 5,
+        "interface": "port2"
+      },
+      "b": {
+        "device": 3,
+        "interface": "port3"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    }
+  ]
+}
