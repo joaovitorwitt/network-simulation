@@ -251,7 +251,7 @@ netsim run examples/two-hosts.json --ping PC-1 192.168.1.20 --pcap out.pcap
 
 ## The examples
 
-**File > Examples** opens one of six designs as a new, unsaved design (hover an item for a
+**File > Examples** opens one of seven designs as a new, unsaved design (hover an item for a
 hint). They are also in the `examples/` folder.
 
 | Example | What to try |
@@ -262,6 +262,7 @@ hint). They are also in the `examples/` folder.
 | The forgotten gateway | The scenario of this guide: `PC-B` has no default gateway and the ping gets no reply. Find out why, then fix it. |
 | A routing loop | Two routers whose default routes point at each other. Ping `203.0.113.9` from `PC-A` and watch the TTL run out. |
 | A switching loop | Three switches in a ring, with no spanning tree. One ping floods the network with copies of the same broadcast. |
+| A campus of 50 devices | One router, three switches and 46 hosts on three subnets. Ping `10.0.3.20` from `PC-1`, and follow the packet across `R-1`. |
 
 ## Keyboard and mouse
 

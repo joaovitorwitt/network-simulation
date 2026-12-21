@@ -1,0 +1,1732 @@
+{
+  "format_version": 1,
+  "next_device_id": 51,
+  "next_link_id": 50,
+  "devices": [
+    {
+      "id": 1,
+      "kind": "router",
+      "name": "R-1",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:01:00",
+          "ipv4": "10.0.1.1/24"
+        },
+        {
+          "name": "eth1",
+          "mac": "02:00:00:00:01:01",
+          "ipv4": "10.0.2.1/24"
+        },
+        {
+          "name": "eth2",
+          "mac": "02:00:00:00:01:02",
+          "ipv4": "10.0.3.1/24"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "switch",
+      "name": "SW-1",
+      "position": {
+        "x": -1400.0,
+        "y": 200.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:02:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:02:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:02:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:02:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:02:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:02:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:02:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:02:07"
+        },
+        {
+          "name": "port9",
+          "mac": "02:00:00:00:02:08"
+        },
+        {
+          "name": "port10",
+          "mac": "02:00:00:00:02:09"
+        },
+        {
+          "name": "port11",
+          "mac": "02:00:00:00:02:0a"
+        },
+        {
+          "name": "port12",
+          "mac": "02:00:00:00:02:0b"
+        },
+        {
+          "name": "port13",
+          "mac": "02:00:00:00:02:0c"
+        },
+        {
+          "name": "port14",
+          "mac": "02:00:00:00:02:0d"
+        },
+        {
+          "name": "port15",
+          "mac": "02:00:00:00:02:0e"
+        },
+        {
+          "name": "port16",
+          "mac": "02:00:00:00:02:0f"
+        },
+        {
+          "name": "port17",
+          "mac": "02:00:00:00:02:10"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "host",
+      "name": "PC-1",
+      "position": {
+        "x": -2080.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:03:00",
+          "ipv4": "10.0.1.10/24"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "host",
+      "name": "PC-2",
+      "position": {
+        "x": -1995.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:04:00",
+          "ipv4": "10.0.1.11/24"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "host",
+      "name": "PC-3",
+      "position": {
+        "x": -1910.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:05:00",
+          "ipv4": "10.0.1.12/24"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "host",
+      "name": "PC-4",
+      "position": {
+        "x": -1825.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:06:00",
+          "ipv4": "10.0.1.13/24"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "host",
+      "name": "PC-5",
+      "position": {
+        "x": -1740.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:07:00",
+          "ipv4": "10.0.1.14/24"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "kind": "host",
+      "name": "PC-6",
+      "position": {
+        "x": -1655.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:08:00",
+          "ipv4": "10.0.1.15/24"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "host",
+      "name": "PC-7",
+      "position": {
+        "x": -1570.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:09:00",
+          "ipv4": "10.0.1.16/24"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "host",
+      "name": "PC-8",
+      "position": {
+        "x": -1485.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0a:00",
+          "ipv4": "10.0.1.17/24"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "host",
+      "name": "PC-9",
+      "position": {
+        "x": -1400.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0b:00",
+          "ipv4": "10.0.1.18/24"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "host",
+      "name": "PC-10",
+      "position": {
+        "x": -1315.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0c:00",
+          "ipv4": "10.0.1.19/24"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "kind": "host",
+      "name": "PC-11",
+      "position": {
+        "x": -1230.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0d:00",
+          "ipv4": "10.0.1.20/24"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "host",
+      "name": "PC-12",
+      "position": {
+        "x": -1145.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0e:00",
+          "ipv4": "10.0.1.21/24"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "kind": "host",
+      "name": "PC-13",
+      "position": {
+        "x": -1060.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:0f:00",
+          "ipv4": "10.0.1.22/24"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "host",
+      "name": "PC-14",
+      "position": {
+        "x": -975.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:10:00",
+          "ipv4": "10.0.1.23/24"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "host",
+      "name": "PC-15",
+      "position": {
+        "x": -890.0,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:11:00",
+          "ipv4": "10.0.1.24/24"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "kind": "host",
+      "name": "PC-16",
+      "position": {
+        "x": -805.0,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.1.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:12:00",
+          "ipv4": "10.0.1.25/24"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "kind": "switch",
+      "name": "SW-2",
+      "position": {
+        "x": 0.0,
+        "y": 200.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:13:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:13:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:13:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:13:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:13:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:13:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:13:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:13:07"
+        },
+        {
+          "name": "port9",
+          "mac": "02:00:00:00:13:08"
+        },
+        {
+          "name": "port10",
+          "mac": "02:00:00:00:13:09"
+        },
+        {
+          "name": "port11",
+          "mac": "02:00:00:00:13:0a"
+        },
+        {
+          "name": "port12",
+          "mac": "02:00:00:00:13:0b"
+        },
+        {
+          "name": "port13",
+          "mac": "02:00:00:00:13:0c"
+        },
+        {
+          "name": "port14",
+          "mac": "02:00:00:00:13:0d"
+        },
+        {
+          "name": "port15",
+          "mac": "02:00:00:00:13:0e"
+        },
+        {
+          "name": "port16",
+          "mac": "02:00:00:00:13:0f"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "kind": "host",
+      "name": "PC-17",
+      "position": {
+        "x": -637.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:14:00",
+          "ipv4": "10.0.2.10/24"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "kind": "host",
+      "name": "PC-18",
+      "position": {
+        "x": -552.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:15:00",
+          "ipv4": "10.0.2.11/24"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "kind": "host",
+      "name": "PC-19",
+      "position": {
+        "x": -467.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:16:00",
+          "ipv4": "10.0.2.12/24"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "kind": "host",
+      "name": "PC-20",
+      "position": {
+        "x": -382.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:17:00",
+          "ipv4": "10.0.2.13/24"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "kind": "host",
+      "name": "PC-21",
+      "position": {
+        "x": -297.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:18:00",
+          "ipv4": "10.0.2.14/24"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "kind": "host",
+      "name": "PC-22",
+      "position": {
+        "x": -212.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:19:00",
+          "ipv4": "10.0.2.15/24"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "kind": "host",
+      "name": "PC-23",
+      "position": {
+        "x": -127.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1a:00",
+          "ipv4": "10.0.2.16/24"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "kind": "host",
+      "name": "PC-24",
+      "position": {
+        "x": -42.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1b:00",
+          "ipv4": "10.0.2.17/24"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "kind": "host",
+      "name": "PC-25",
+      "position": {
+        "x": 42.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1c:00",
+          "ipv4": "10.0.2.18/24"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "kind": "host",
+      "name": "PC-26",
+      "position": {
+        "x": 127.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1d:00",
+          "ipv4": "10.0.2.19/24"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "kind": "host",
+      "name": "PC-27",
+      "position": {
+        "x": 212.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1e:00",
+          "ipv4": "10.0.2.20/24"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "kind": "host",
+      "name": "PC-28",
+      "position": {
+        "x": 297.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:1f:00",
+          "ipv4": "10.0.2.21/24"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "kind": "host",
+      "name": "PC-29",
+      "position": {
+        "x": 382.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:20:00",
+          "ipv4": "10.0.2.22/24"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "kind": "host",
+      "name": "PC-30",
+      "position": {
+        "x": 467.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:21:00",
+          "ipv4": "10.0.2.23/24"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "kind": "host",
+      "name": "PC-31",
+      "position": {
+        "x": 552.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.2.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:22:00",
+          "ipv4": "10.0.2.24/24"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "kind": "switch",
+      "name": "SW-3",
+      "position": {
+        "x": 1400.0,
+        "y": 200.0
+      },
+      "interfaces": [
+        {
+          "name": "port1",
+          "mac": "02:00:00:00:23:00"
+        },
+        {
+          "name": "port2",
+          "mac": "02:00:00:00:23:01"
+        },
+        {
+          "name": "port3",
+          "mac": "02:00:00:00:23:02"
+        },
+        {
+          "name": "port4",
+          "mac": "02:00:00:00:23:03"
+        },
+        {
+          "name": "port5",
+          "mac": "02:00:00:00:23:04"
+        },
+        {
+          "name": "port6",
+          "mac": "02:00:00:00:23:05"
+        },
+        {
+          "name": "port7",
+          "mac": "02:00:00:00:23:06"
+        },
+        {
+          "name": "port8",
+          "mac": "02:00:00:00:23:07"
+        },
+        {
+          "name": "port9",
+          "mac": "02:00:00:00:23:08"
+        },
+        {
+          "name": "port10",
+          "mac": "02:00:00:00:23:09"
+        },
+        {
+          "name": "port11",
+          "mac": "02:00:00:00:23:0a"
+        },
+        {
+          "name": "port12",
+          "mac": "02:00:00:00:23:0b"
+        },
+        {
+          "name": "port13",
+          "mac": "02:00:00:00:23:0c"
+        },
+        {
+          "name": "port14",
+          "mac": "02:00:00:00:23:0d"
+        },
+        {
+          "name": "port15",
+          "mac": "02:00:00:00:23:0e"
+        },
+        {
+          "name": "port16",
+          "mac": "02:00:00:00:23:0f"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "kind": "host",
+      "name": "PC-32",
+      "position": {
+        "x": 762.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:24:00",
+          "ipv4": "10.0.3.10/24"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "kind": "host",
+      "name": "PC-33",
+      "position": {
+        "x": 847.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:25:00",
+          "ipv4": "10.0.3.11/24"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "kind": "host",
+      "name": "PC-34",
+      "position": {
+        "x": 932.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:26:00",
+          "ipv4": "10.0.3.12/24"
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "kind": "host",
+      "name": "PC-35",
+      "position": {
+        "x": 1017.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:27:00",
+          "ipv4": "10.0.3.13/24"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "kind": "host",
+      "name": "PC-36",
+      "position": {
+        "x": 1102.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:28:00",
+          "ipv4": "10.0.3.14/24"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "kind": "host",
+      "name": "PC-37",
+      "position": {
+        "x": 1187.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:29:00",
+          "ipv4": "10.0.3.15/24"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "kind": "host",
+      "name": "PC-38",
+      "position": {
+        "x": 1272.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2a:00",
+          "ipv4": "10.0.3.16/24"
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "kind": "host",
+      "name": "PC-39",
+      "position": {
+        "x": 1357.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2b:00",
+          "ipv4": "10.0.3.17/24"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "kind": "host",
+      "name": "PC-40",
+      "position": {
+        "x": 1442.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2c:00",
+          "ipv4": "10.0.3.18/24"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "kind": "host",
+      "name": "PC-41",
+      "position": {
+        "x": 1527.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2d:00",
+          "ipv4": "10.0.3.19/24"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "kind": "host",
+      "name": "PC-42",
+      "position": {
+        "x": 1612.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2e:00",
+          "ipv4": "10.0.3.20/24"
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "kind": "host",
+      "name": "PC-43",
+      "position": {
+        "x": 1697.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:2f:00",
+          "ipv4": "10.0.3.21/24"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "kind": "host",
+      "name": "PC-44",
+      "position": {
+        "x": 1782.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:30:00",
+          "ipv4": "10.0.3.22/24"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "kind": "host",
+      "name": "PC-45",
+      "position": {
+        "x": 1867.5,
+        "y": 470.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:31:00",
+          "ipv4": "10.0.3.23/24"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "kind": "host",
+      "name": "PC-46",
+      "position": {
+        "x": 1952.5,
+        "y": 380.0
+      },
+      "default_gateway": "10.0.3.1",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "mac": "02:00:00:00:32:00",
+          "ipv4": "10.0.3.24/24"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": 1,
+      "a": {
+        "device": 1,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 2,
+      "a": {
+        "device": 3,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port2"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 3,
+      "a": {
+        "device": 4,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port3"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 4,
+      "a": {
+        "device": 5,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port4"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 5,
+      "a": {
+        "device": 6,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port5"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 6,
+      "a": {
+        "device": 7,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port6"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 7,
+      "a": {
+        "device": 8,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port7"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 8,
+      "a": {
+        "device": 9,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port8"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 9,
+      "a": {
+        "device": 10,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port9"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 10,
+      "a": {
+        "device": 11,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port10"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 11,
+      "a": {
+        "device": 12,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port11"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 12,
+      "a": {
+        "device": 13,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port12"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 13,
+      "a": {
+        "device": 14,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port13"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 14,
+      "a": {
+        "device": 15,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port14"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 15,
+      "a": {
+        "device": 16,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port15"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 16,
+      "a": {
+        "device": 17,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port16"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 17,
+      "a": {
+        "device": 18,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 2,
+        "interface": "port17"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 18,
+      "a": {
+        "device": 1,
+        "interface": "eth1"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 19,
+      "a": {
+        "device": 20,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port2"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 20,
+      "a": {
+        "device": 21,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port3"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 21,
+      "a": {
+        "device": 22,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port4"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 22,
+      "a": {
+        "device": 23,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port5"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 23,
+      "a": {
+        "device": 24,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port6"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 24,
+      "a": {
+        "device": 25,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port7"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 25,
+      "a": {
+        "device": 26,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port8"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 26,
+      "a": {
+        "device": 27,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port9"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 27,
+      "a": {
+        "device": 28,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port10"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 28,
+      "a": {
+        "device": 29,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port11"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 29,
+      "a": {
+        "device": 30,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port12"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 30,
+      "a": {
+        "device": 31,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port13"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 31,
+      "a": {
+        "device": 32,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port14"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 32,
+      "a": {
+        "device": 33,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port15"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 33,
+      "a": {
+        "device": 34,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 19,
+        "interface": "port16"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 34,
+      "a": {
+        "device": 1,
+        "interface": "eth2"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port1"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 35,
+      "a": {
+        "device": 36,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port2"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 36,
+      "a": {
+        "device": 37,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port3"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 37,
+      "a": {
+        "device": 38,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port4"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 38,
+      "a": {
+        "device": 39,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port5"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 39,
+      "a": {
+        "device": 40,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port6"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 40,
+      "a": {
+        "device": 41,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port7"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 41,
+      "a": {
+        "device": 42,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port8"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 42,
+      "a": {
+        "device": 43,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port9"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 43,
+      "a": {
+        "device": 44,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port10"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 44,
+      "a": {
+        "device": 45,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port11"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 45,
+      "a": {
+        "device": 46,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port12"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 46,
+      "a": {
+        "device": 47,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port13"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 47,
+      "a": {
+        "device": 48,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port14"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 48,
+      "a": {
+        "device": 49,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port15"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    },
+    {
+      "id": 49,
+      "a": {
+        "device": 50,
+        "interface": "eth0"
+      },
+      "b": {
+        "device": 35,
+        "interface": "port16"
+      },
+      "speed_mbps": 1000,
+      "propagation_delay_ns": 500,
+      "queue_capacity": 100
+    }
+  ]
+}

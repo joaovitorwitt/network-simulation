@@ -54,6 +54,12 @@ inline constexpr std::array ExampleDesigns{
         .hint = "Three switches in a ring, with no spanning tree. One ping floods the network "
                 "with copies of the same broadcast.",
     },
+    ExampleDesign{
+        .file = "campus.json",
+        .title = "A campus of 50 devices",
+        .hint = "One router, three switches and 46 hosts on three subnets. Ping 10.0.3.20 from "
+                "PC-1 and follow the packet across R-1.",
+    },
 };
 
 } // namespace netsim::designer

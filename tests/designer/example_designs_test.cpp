@@ -131,7 +131,7 @@ TEST_CASE("the menu lists every file in examples/ and nothing else", "[designer]
         CHECK(listed.insert(std::string{example.file}).second);
     }
     CHECK(listed == on_disk);
-    CHECK(listed.size() == 6);
+    CHECK(listed.size() == 7);
 }
 
 TEST_CASE("example: two hosts ping each other", "[designer][examples]") {
@@ -176,4 +176,11 @@ TEST_CASE("example: the switching loop floods the network", "[designer][examples
     const PingResult result = ping(doc, "PC-A", "192.0.2.20", 1, 5'000);
     CHECK(result.advance == netsim::AdvanceResult::BudgetExceeded);
     CHECK(result.transmissions > 1'000);
+}
+
+TEST_CASE("example: the campus of 50 devices pings across the router", "[designer][examples]") {
+    const design::Document doc = load_example("campus.json");
+    CHECK(doc.network.devices.size() == 50);
+    const PingResult result = ping(doc, "PC-1", "10.0.3.20", 4);
+    CHECK(outcomes(result.run, netsim::PingOutcome::Reply) == 4);
 }
