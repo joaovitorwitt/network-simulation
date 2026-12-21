@@ -1,0 +1,106 @@
+name: Release
+
+# Builds the download archives (docs/decisions/0015): a zip for Windows and a tar.gz for
+# Linux. A pushed version tag (v0.1.0) also publishes them as a GitHub release; a manual run
+# only builds them and keeps them as workflow artifacts, to try before tagging.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Same list as ci.yml: SDL3 is built with these backends on Linux.
+  SDL_LINUX_PACKAGES: >-
+    pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
+    libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev
+    libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
+    libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+
+jobs:
+  archive:
+    name: Archive (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04, cc: gcc, cxx: g++ }
+          - { name: Windows, os: windows-2025, cc: cl, cxx: cl }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja and SDL3 dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build $SDL_LINUX_PACKAGES
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja --no-progress -y
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # The version comes from the tag (v0.1.0 -> 0.1.0); a manual run uses the project's.
+      - name: Build the archive
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            cmake "-DVERSION=${GITHUB_REF_NAME#v}" -P tools/package-release.cmake
+          else
+            cmake -P tools/package-release.cmake
+          fi
+
+      - name: Check the archive
+        shell: bash
+        run: |
+          cd build/release/package
+          ls -l *.zip *.tar.gz 2>/dev/null
+          if [ "$RUNNER_OS" = Linux ]; then
+            tar tzf ./*.tar.gz
+            ldd netsim-*/netsim-designer || true
+            ./netsim-*/netsim --version
+          else
+            cmake -E tar tf ./*.zip
+            ./netsim-*/netsim.exe --version
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.name }}
+          path: |
+            build/release/package/*.zip
+            build/release/package/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    if: github.ref_type == 'tag'
+    needs: archive
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+
+      # Tags below 1.0.0 are pre-releases.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in v0.*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" archives/* --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes $flags
