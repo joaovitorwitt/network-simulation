@@ -6,6 +6,12 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # A change to the packaging builds the archives too, so it is tested before a tag.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/package-release.cmake
+      - tools/release-readme*.txt
   workflow_dispatch:
 
 permissions:
