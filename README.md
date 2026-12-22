@@ -21,6 +21,10 @@ the `assets/` folder next to it. Versions below 1.0.0 are marked as pre-releases
 New to the editor? Read the [user guide](docs/guide.md) (also in the archive, and under Help in
 the editor).
 
+`netsim` (`netsim.exe`) in the archive is the command-line runner, not a window: double-clicking
+it only flashes a terminal. Run it from a terminal, for example
+`netsim run examples/two-hosts.json --ping PC-1 192.168.1.20`.
+
 - **Windows:** the program is not signed, so Windows shows a warning the first time. On
   "Windows protected your PC" (SmartScreen) click **More info**, then **Run anyway**. If
   Smart App Control is on (the default on a fresh Windows 11), it blocks unsigned programs
