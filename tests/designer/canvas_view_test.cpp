@@ -219,14 +219,37 @@ TEST_CASE("a cable leaves a box where the segment crosses its edge", "[designer]
     CHECK(designer::cable_exit(center, size, {110.0f, 105.0f}) == center);
 }
 
-TEST_CASE("a port's name sits on its cable, just outside the switch", "[designer][canvas]") {
+TEST_CASE("a port's name sits beside its cable, just outside the switch", "[designer][canvas]") {
     const Vec2 center{0.0f, 0.0f};
     const designer::Shape size{.size = {176.0f, 48.0f}};
+    const Vec2 text{40.0f, 12.0f};
 
-    CHECK(designer::port_label_position(center, size, {0.0f, 300.0f}, 10.0f) == Vec2{0.0f, 34.0f});
-    CHECK(designer::port_label_position(center, size, {-300.0f, 0.0f}, 10.0f) ==
-          Vec2{-98.0f, 0.0f});
-    CHECK(designer::port_label_position(center, size, center, 10.0f) == center);
+    // Cable going right: the name is past the edge (88) by a gap and half its
+    // width, and below the cable (y grows downward) by a gap and half its height.
+    CHECK(designer::port_label_position(center, size, {500.0f, 0.0f}, text, 2.0f) ==
+          Vec2{110.0f, 8.0f});
+    // Cable going down: the name is to the left on screen (right of "down").
+    CHECK(designer::port_label_position(center, size, {0.0f, 300.0f}, text, 2.0f) ==
+          Vec2{-22.0f, 32.0f});
+    CHECK(designer::port_label_position(center, size, center, text, 2.0f) == center);
+}
+
+TEST_CASE("the two names of a short cable do not cover each other", "[designer][canvas]") {
+    // A switch and a router 40 units apart: the cable is shorter than one name.
+    const designer::Shape box{.size = {176.0f, 48.0f}};
+    const designer::Shape circle = designer::device_shape(netsim::DeviceKind::Router);
+    const Vec2 a_center{0.0f, 0.0f};
+    const Vec2 b_center{(box.size.x / 2.0f) + 40.0f + 30.0f, 0.0f};
+    const Vec2 text{40.0f, 12.0f};
+
+    const Vec2 at_a = designer::port_label_position(a_center, box, b_center, text, 2.0f);
+    const Vec2 at_b = designer::port_label_position(b_center, circle, a_center, text, 2.0f);
+
+    // Opposite sides of the cable (y = 0), each clear of it.
+    CHECK(at_a.y > (text.y / 2.0f));
+    CHECK(at_b.y < -(text.y / 2.0f));
+    // So the rectangles cannot intersect, whatever their x.
+    CHECK((at_a.y - at_b.y) > text.y);
 }
 
 TEST_CASE("a queue's bar sits beside its cable, near the sending end", "[designer][canvas]") {

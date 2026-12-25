@@ -140,11 +140,15 @@ struct DeviceLayout {
 [[nodiscard]] engine::math::Vec2 cable_exit(engine::math::Vec2 center, Shape shape,
                                             engine::math::Vec2 toward);
 
-// Where the name of the port a cable uses ("port3") is drawn: on the cable,
-// `distance` world units outside the device's edge, so each name sits next to
-// its own cable. The cable_exit when there is no direction.
+// The center of the name of the port a cable uses ("port3"), a text of
+// `text_size` world units. It sits beside the cable, to the right of the way
+// out of the device, and outside the device's edge, each `gap` clear of both:
+// so the two names of one cable are on opposite sides of it and never cover
+// each other, however short the cable is, and neither covers the cable.
+// The cable_exit when there is no direction.
 [[nodiscard]] engine::math::Vec2 port_label_position(engine::math::Vec2 center, Shape shape,
-                                                     engine::math::Vec2 toward, float distance);
+                                                     engine::math::Vec2 toward,
+                                                     engine::math::Vec2 text_size, float gap);
 
 // The center of the bar of the queue at the sending end of a cable: the
 // sender is centered on `center` (with `shape`), the cable goes `toward`
