@@ -20,4 +20,5 @@ The command-line runner
   Run "netsim" with no arguments inside a terminal to see all options.
 
 @PLATFORM_NOTES@
+Feedback: Help > Send feedback in the editor, or https://github.com/joaovitorwitt/network-simulation/issues/new/choose
 Project: https://github.com/joaovitorwitt/network-simulation
