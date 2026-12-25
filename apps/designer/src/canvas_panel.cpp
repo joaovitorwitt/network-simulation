@@ -47,9 +47,9 @@ constexpr float HostRounding = 6.0f;
 constexpr float SwitchRounding = 3.0f;
 constexpr int RouterSegments = 40; // the straight sides a router's circle is made of
 constexpr float LinkThickness = 2.0f;
-// A port's name: this far out along its cable from the device's edge.
+// A port's name sits beside its cable, this far from the cable and the device's edge.
 constexpr float PortFontSize = 12.0f;
-constexpr float PortLabelDistance = 12.0f;
+constexpr float PortLabelGap = 2.0f;
 // A frame on a cable (FrameWidth x FrameHeight) with its number next to it.
 constexpr float FrameRounding = 3.0f;
 constexpr float FrameFontSize = 13.0f;
@@ -537,9 +537,13 @@ void draw_port_label(ImDrawList& draw_list, const Canvas& canvas, const Placed& 
         (interface_index >= end.device->interfaces.size())) {
         return;
     }
-    const Vec2 at = port_label_position(end.center, end.shape, other_end, PortLabelDistance);
-    centered_text(draw_list, canvas, at, PortFontSize, PortLabelColor,
-                  end.device->interfaces[interface_index].name);
+    const std::string& name = end.device->interfaces[interface_index].name;
+    // The text's size in world units: the font is measured unzoomed.
+    const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(
+        PortFontSize, std::numeric_limits<float>::max(), 0.0f, name.c_str());
+    const Vec2 at = port_label_position(end.center, end.shape, other_end, Vec2{extent.x, extent.y},
+                                        PortLabelGap);
+    centered_text(draw_list, canvas, at, PortFontSize, PortLabelColor, name);
 }
 
 void draw_links(ImDrawList& draw_list, const Canvas& canvas, const design::Document& doc,

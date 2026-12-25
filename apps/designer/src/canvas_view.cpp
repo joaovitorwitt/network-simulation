@@ -118,14 +118,24 @@ engine::math::Vec2 cable_exit(engine::math::Vec2 center, Shape shape, engine::ma
 }
 
 engine::math::Vec2 port_label_position(engine::math::Vec2 center, Shape shape,
-                                       engine::math::Vec2 toward, float distance) {
+                                       engine::math::Vec2 toward, engine::math::Vec2 text_size,
+                                       float gap) {
     const engine::math::Vec2 exit = cable_exit(center, shape, toward);
     const engine::math::Vec2 delta = toward - center;
     const float length = engine::math::length(delta);
     if (length == 0.0f) {
         return exit;
     }
-    return exit + (delta * (distance / length));
+    const engine::math::Vec2 along = delta * (1.0f / length);
+    // Turned a quarter to the right on a screen whose y grows downward.
+    const engine::math::Vec2 right{-along.y, along.x};
+    // How far the text rectangle reaches in a direction: its half size
+    // projected on it.
+    const auto reach = [&text_size](engine::math::Vec2 direction) {
+        return (std::abs(direction.x) * text_size.x / 2.0f) +
+               (std::abs(direction.y) * text_size.y / 2.0f);
+    };
+    return exit + (along * (gap + reach(along))) + (right * (gap + reach(right)));
 }
 
 engine::math::Vec2 queue_bar_center(engine::math::Vec2 center, Shape shape,
