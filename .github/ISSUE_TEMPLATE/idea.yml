@@ -1,0 +1,13 @@
+name: I got stuck, or I have an idea
+description: Something was hard to find or understand, or a thing you wish it did.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What were you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck, or what is missing?

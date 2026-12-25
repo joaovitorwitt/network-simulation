@@ -20,6 +20,7 @@ archive and start `netsim-designer` (`netsim-designer.exe` on Windows) from any 
 the `assets/` folder next to it. Versions below 1.0.0 are marked as pre-releases.
 New to the editor? Read the [user guide](docs/guide.md) (also in the archive, and under Help in
 the editor).
+Feedback, bugs and ideas: **Help > Send feedback** in the editor, or [open an issue](https://github.com/joaovitorwitt/network-simulation/issues/new/choose).
 
 `netsim` (`netsim.exe`) in the archive is the command-line runner, not a window: double-clicking
 it only flashes a terminal. Run it from a terminal, for example

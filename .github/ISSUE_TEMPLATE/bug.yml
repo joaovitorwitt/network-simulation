@@ -1,0 +1,20 @@
+name: Something is wrong
+description: The editor crashed, a ping gave a wrong answer, a message is confusing.
+labels: []
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I see it?
+      description: The steps you took. If it is about a design, attach the .json file (drag it into this box).
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: For example "0.1.0, Windows 11" or "0.1.0, Ubuntu 24.04".

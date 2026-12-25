@@ -329,5 +329,6 @@ by hand. [roadmap.md](roadmap.md) says what is planned.
 - **Help > User guide does nothing**: your system has no program for `.md` files. Open
   `docs/guide.md` with any text editor, or use **Help > User guide on the web**.
 
-Found a bug or something confusing? Open an issue at
-<https://github.com/joaovitorwitt/network-simulation/issues>.
+Found a bug, got stuck, or have an idea? Use **Help > Send feedback** (it opens the project's
+page on GitHub in your browser; a free GitHub account is needed), or open an issue at
+<https://github.com/joaovitorwitt/network-simulation/issues>. The editor itself sends nothing.
