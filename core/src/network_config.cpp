@@ -630,7 +630,7 @@ std::string name_list(const NetworkConfig& config, const std::vector<std::size_t
         if (i > 0) {
             names += i + 1 == devices.size() ? " and " : ", ";
         }
-        names += config.devices[devices[i]].name;
+        names += "\"" + config.devices[devices[i]].name + "\"";
     }
     return names;
 }
