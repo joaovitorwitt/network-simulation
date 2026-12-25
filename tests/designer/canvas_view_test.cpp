@@ -239,7 +239,7 @@ TEST_CASE("the two names of a short cable do not cover each other", "[designer][
     const designer::Shape box{.size = {176.0f, 48.0f}};
     const designer::Shape circle = designer::device_shape(netsim::DeviceKind::Router);
     const Vec2 a_center{0.0f, 0.0f};
-    const Vec2 b_center{box.size.x / 2.0f + 40.0f + 30.0f, 0.0f};
+    const Vec2 b_center{(box.size.x / 2.0f) + 40.0f + 30.0f, 0.0f};
     const Vec2 text{40.0f, 12.0f};
 
     const Vec2 at_a = designer::port_label_position(a_center, box, b_center, text, 2.0f);
