@@ -98,7 +98,7 @@ void update_drop_marks(std::vector<DropMark>& marks, std::span<const QueueView> 
 // more than EventBudgetPerFrame events. With a SwitchLoop among `problems`
 // (what validate() says about the running design), the loop is named:
 //
-//     Paused: too many events at once. SW-1, SW-2 and SW-3 form a loop: without
+//     Paused: too many events at once. "SW-1", "SW-2" and "SW-3" form a loop: without
 //     STP, a broadcast frame will circle forever (broadcast storm). Remove one
 //     of its cables.
 [[nodiscard]] std::string budget_pause_message(std::span<const Problem> problems);

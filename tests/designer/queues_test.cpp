@@ -260,9 +260,9 @@ TEST_CASE("the pause message without a loop", "[designer][queues]") {
 }
 
 TEST_CASE("the pause message names the loop", "[designer][queues]") {
-    const std::string loop =
-        "SW-1, SW-2 and SW-3 form a loop: without STP, a broadcast frame will circle forever "
-        "(broadcast storm)";
+    const std::string loop = "\"SW-1\", \"SW-2\" and \"SW-3\" form a loop: without STP, a "
+                             "broadcast frame will circle forever "
+                             "(broadcast storm)";
     std::vector<Problem> problems{loop_warning(loop)};
     CHECK(designer::budget_pause_message(problems) ==
           "Paused: too many events at once. " + loop + ". Remove one of its cables.");
@@ -296,7 +296,8 @@ TEST_CASE("one ping in a triangle of switches makes a storm that pauses the run"
 
     // The message names the loop that validate() found.
     const std::string message = designer::budget_pause_message(problems);
-    CHECK(message.starts_with("Paused: too many events at once. SW-1, SW-2 and SW-3 form a loop"));
+    CHECK(message.starts_with(
+        "Paused: too many events at once. \"SW-1\", \"SW-2\" and \"SW-3\" form a loop"));
     CHECK(message.ends_with("Remove one of its cables."));
 }
 

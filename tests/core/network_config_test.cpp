@@ -483,7 +483,7 @@ TEST_CASE("a triangle of switches is one loop, a warning on its last link",
     CHECK(problems[0].severity == Severity::Warning);
     CHECK(problems[0].link == LinkId{3});
     CHECK_FALSE(problems[0].device.has_value());
-    CHECK(problems[0].message == storm_message("SW-1, SW-2 and SW-3"));
+    CHECK(problems[0].message == storm_message("\"SW-1\", \"SW-2\" and \"SW-3\""));
     CHECK_FALSE(has_errors(problems)); // running the loop is the lesson
 }
 
@@ -497,7 +497,7 @@ TEST_CASE("a loop reads from its first switch whichever link closes it", "[netwo
     const std::vector<Problem> loops = loops_of(config);
     REQUIRE(loops.size() == 1);
     CHECK(loops[0].link == LinkId{4});
-    CHECK(loops[0].message == storm_message("SW-1, SW-2, SW-4 and SW-3"));
+    CHECK(loops[0].message == storm_message("\"SW-1\", \"SW-2\", \"SW-4\" and \"SW-3\""));
 }
 
 TEST_CASE("two switches with two cables are a loop", "[network_config][loop]") {
@@ -508,7 +508,7 @@ TEST_CASE("two switches with two cables are a loop", "[network_config][loop]") {
     REQUIRE(problems.size() == 1);
     CHECK(problems[0].kind == ProblemKind::SwitchLoop);
     CHECK(problems[0].link == LinkId{2});
-    CHECK(problems[0].message == storm_message("SW-1 and SW-2"));
+    CHECK(problems[0].message == storm_message("\"SW-1\" and \"SW-2\""));
 }
 
 TEST_CASE("two separate loops give two warnings", "[network_config][loop]") {
@@ -521,9 +521,9 @@ TEST_CASE("two separate loops give two warnings", "[network_config][loop]") {
     const std::vector<Problem> problems = validate(config);
     REQUIRE(problems.size() == 2);
     CHECK(problems[0].link == LinkId{2});
-    CHECK(problems[0].message == storm_message("SW-1 and SW-2"));
+    CHECK(problems[0].message == storm_message("\"SW-1\" and \"SW-2\""));
     CHECK(problems[1].link == LinkId{5});
-    CHECK(problems[1].message == storm_message("SW-3, SW-4 and SW-5"));
+    CHECK(problems[1].message == storm_message("\"SW-3\", \"SW-4\" and \"SW-5\""));
 }
 
 TEST_CASE("four switches all joined are three independent loops", "[network_config][loop]") {
@@ -536,9 +536,9 @@ TEST_CASE("four switches all joined are three independent loops", "[network_conf
     join(config, 3, 4);
     const std::vector<Problem> loops = loops_of(config);
     REQUIRE(loops.size() == 3);
-    CHECK(loops[0].message == storm_message("SW-1, SW-2 and SW-3"));
-    CHECK(loops[1].message == storm_message("SW-1, SW-2 and SW-4"));
-    CHECK(loops[2].message == storm_message("SW-1, SW-3 and SW-4"));
+    CHECK(loops[0].message == storm_message("\"SW-1\", \"SW-2\" and \"SW-3\""));
+    CHECK(loops[1].message == storm_message("\"SW-1\", \"SW-2\" and \"SW-4\""));
+    CHECK(loops[2].message == storm_message("\"SW-1\", \"SW-3\" and \"SW-4\""));
 }
 
 TEST_CASE("a host with two cables does not close a loop", "[network_config][loop]") {

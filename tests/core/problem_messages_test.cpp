@@ -412,7 +412,7 @@ TEST_CASE("the problems of cables say which cable and what to do", "[network_con
         loop.devices = {ethernet_switch(1, "sw1"), ethernet_switch(2, "sw2")};
         loop.links = {cable(1, end(1, 0), end(2, 0)), cable(2, end(1, 1), end(2, 1))};
         check(loop, ProblemKind::SwitchLoop,
-              "sw1 and sw2 form a loop: without STP, a broadcast frame will circle forever "
+              "\"sw1\" and \"sw2\" form a loop: without STP, a broadcast frame will circle forever "
               "(broadcast storm); remove one of the cables of the loop");
     }
 }
