@@ -133,8 +133,10 @@ enum class NextFrameOutcome : std::uint8_t {
 //
 // Whether a frame is coming is only known by running the network, and timers
 // can still be waiting when none is (an ARP entry that expires in a minute). So
-// it runs a copy of the simulation, event by event, and keeps the copy only if
-// a frame appeared: otherwise the run stays exactly where it was.
+// it runs the simulation event by event, and goes back to where it was if no
+// frame appeared: the run stays exactly where it was. Going back costs a copy of
+// the devices and the event queue, not of the record of frames, so it is as
+// quick after a broadcast storm as before.
 NextFrameOutcome run_to_next_frame(RunSession& run);
 
 // --- Ping -----------------------------------------------------------------------
