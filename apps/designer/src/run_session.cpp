@@ -1,6 +1,7 @@
 #include "run_session.hpp"
 
 #include <netsim/design/document.hpp>
+#include <netsim/event_queue.hpp>
 #include <netsim/ipv4_address.hpp>
 #include <netsim/mac_address.hpp>
 #include <netsim/network_config.hpp>
@@ -83,6 +84,45 @@ void skip_finished(RunSession& run) {
            is_finished(record[run.first_unfinished], now)) {
         ++run.first_unfinished;
     }
+}
+
+// What run_to_next_frame needs to undo a trial run. The four logs only grow, so
+// their old lengths are enough to cut them back; the rest (devices, cables and
+// the event queue) is small, so it is copied. Copying the whole simulation would
+// copy the logs too, and after a broadcast storm they hold millions of frames.
+struct Checkpoint {
+    std::vector<detail::DeviceState> devices;
+    std::vector<detail::LinkState> links;
+    EventQueue<detail::SimEvent> events;
+    std::size_t record = 0;
+    std::size_t failures = 0;
+    std::size_t decisions = 0;
+    std::size_t router_decisions = 0;
+};
+
+Checkpoint save_checkpoint(const Simulation& simulation) {
+    return Checkpoint{
+        .devices = simulation.devices,
+        .links = simulation.links,
+        .events = simulation.events,
+        .record = simulation.record.size(),
+        .failures = simulation.failures.size(),
+        .decisions = simulation.decisions.size(),
+        .router_decisions = simulation.router_decisions.size(),
+    };
+}
+
+void restore_checkpoint(Simulation& simulation, Checkpoint checkpoint) {
+    simulation.devices = std::move(checkpoint.devices);
+    simulation.links = std::move(checkpoint.links);
+    simulation.events = std::move(checkpoint.events);
+    const auto cut = [](auto& log, std::size_t size) {
+        log.erase(log.begin() + static_cast<std::ptrdiff_t>(size), log.end());
+    };
+    cut(simulation.record, checkpoint.record);
+    cut(simulation.failures, checkpoint.failures);
+    cut(simulation.decisions, checkpoint.decisions);
+    cut(simulation.router_decisions, checkpoint.router_decisions);
 }
 
 } // namespace
@@ -181,17 +221,18 @@ NextFrameOutcome run_to_next_frame(RunSession& run) {
     if (!next_event_time(run.simulation).has_value()) {
         return NextFrameOutcome::NoneComing;
     }
-    Simulation ahead = run.simulation;
+    Checkpoint before = save_checkpoint(run.simulation);
     for (std::uint64_t events = 0;; ++events) {
-        if (transmissions(ahead).size() > sent_before) {
-            run.simulation = std::move(ahead);
+        if (transmissions(run.simulation).size() > sent_before) {
             skip_finished(run);
             return NextFrameOutcome::Reached;
         }
         if (events == NextFrameEventBudget) {
+            restore_checkpoint(run.simulation, std::move(before));
             return NextFrameOutcome::BudgetExceeded;
         }
-        if (!step(ahead)) {
+        if (!step(run.simulation)) {
+            restore_checkpoint(run.simulation, std::move(before));
             return NextFrameOutcome::NoneComing;
         }
     }

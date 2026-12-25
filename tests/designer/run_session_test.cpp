@@ -612,3 +612,32 @@ TEST_CASE("a router's decisions that forward nothing", "[designer][run][router]"
     decision.action = netsim::RouterAction::DroppedBroadcast;
     CHECK(text() == "R-1: sent to a broadcast or multicast address: not forwarded");
 }
+
+TEST_CASE("run to the next frame, when none is coming, leaves the run untouched",
+          "[designer][run]") {
+    using netsim::designer::NextFrameOutcome;
+    const TwoHosts net = make_addressed_hosts();
+    RunSession run = start(net.doc);
+    REQUIRE(designer::start_ping(run, net.pc1, "192.168.1.20"));
+    while (designer::run_to_next_frame(run) == NextFrameOutcome::Reached) {
+    }
+
+    // The trial run consumed the timers (ARP entries expiring) and went back.
+    // Two runs, one that tried and one that did not, must go on the same way.
+    RunSession untried = run;
+    REQUIRE(designer::run_to_next_frame(run) == NextFrameOutcome::NoneComing);
+    CHECK(netsim::current_time(run.simulation) == netsim::current_time(untried.simulation));
+    CHECK(netsim::next_event_time(run.simulation) == netsim::next_event_time(untried.simulation));
+
+    const SimTime later = netsim::current_time(run.simulation) + (120 * netsim::Second);
+    netsim::advance_until(run.simulation, later, 1'000'000);
+    netsim::advance_until(untried.simulation, later, 1'000'000);
+    CHECK(netsim::transmissions(run.simulation).size() ==
+          netsim::transmissions(untried.simulation).size());
+    CHECK(netsim::router_decisions(run.simulation).size() ==
+          netsim::router_decisions(untried.simulation).size());
+    CHECK(netsim::switch_decisions(run.simulation).size() ==
+          netsim::switch_decisions(untried.simulation).size());
+    CHECK(netsim::send_failures(run.simulation).size() ==
+          netsim::send_failures(untried.simulation).size());
+}
